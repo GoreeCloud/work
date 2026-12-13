@@ -1,0 +1,15 @@
+{
+  "name": "goreecloud-work-productivity",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "test": "jest --runInBand --testEnvironment=node"
+  },
+  "dependencies": {
+    "moment-timezone": "0.6.3"
+  },
+  "devDependencies": {
+    "jest": "29.7.0"
+  }
+}

@@ -1,0 +1,9 @@
+# Import register
+
+Plane: https://github.com/makeplane/plane, stable v1.5.1, cefbcbce836f3b7519d09dd147baa125647d9a86, AGPL-3.0-only as COPYRIGHT.txt. Exact tarball inspected on authorized home server. Candidate apps/api includes Django 5.2.17, Python 3.12, uv lock and migrations, security controls, Celery, Redis, PostgreSQL. Former commercial-license concern for email.py checked: current header AGPL-3.0-only; targeted grep found no commercial/proprietary Python headers. Full file/dependency/asset audit, isolated runtime and exclusion tests outstanding. Do not publish wholesale or remove security checks. Frontends, marketing, unrelated apps and branding excluded from target scope. No Plane runtime admitted yet.
+
+Tududi: https://github.com/chrisvel/tududi, stable v2.1.7, 4edd209e86efc5249c6ff8abcba9e08b40391e0c, MIT. Selected exact files: backend/modules/habits/habitEngine.js; backend/modules/tasks/recurringTaskService.js; backend/utils/timezone-utils.js; three corresponding upstream unit test files. Original paths retained under engines/productivity; original license preserved. Dependencies: moment-timezone (0.6.3 from upstream lock), Jest development-only. No upstream UI, API server, database, account handling, integrations or assets. Adapter and minimal package metadata are independent. Maintain upstream revision and selective security updates; check dependency audit before release. AGPL-3.0-only repository does not relicense MIT files.
+
+## Verification
+
+Node v24.19.0: 4 suites, 78 tests passed; npm audit --omit=dev reported zero known vulnerabilities. Development dependencies require separate review (deprecated glob/inflight warnings). Exact copied source files compared byte-for-byte.
