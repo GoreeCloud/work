@@ -1,0 +1,7 @@
+# Plane-derived project engine candidate
+
+This is a test-only import, not an admitted or deployable service. Source: makeplane/plane v1.5.1 (`cefbcbce836f3b7519d09dd147baa125647d9a86`), AGPL-3.0-only. `UPSTREAM.sha256` records original included paths; `PATCHES.tsv` records Work's exact modified hashes. `verify_import.py` verifies both. Included Python code, seed fixture JSON, migrations, tests, dependency lock and management entrypoint. Excluded all upstream UI, branding assets, HTML/email templates, Docker launch scripts and unrelated application packages. Production settings intentionally fail closed until separate authorization and qualification; no runtime service or upstream account is created.
+
+Work changes: remove credential-like documentation example; disable upstream metrics collection, scheduler, registration callback and runtime version lookup; prevent production startup; update Django 5.2.17 to 5.2.20 (nine reported advisories). The full license and copyright notices are retained. No claim of upstream endorsement. Identity, authorization integration, full migration/worker/Redis, template replacement, API boundary, dependency and runtime qualification remain required.
+
+Recommendation: preserve upstream object-level authorization and use a single Work-facing API before activating any engine endpoint. Run synthetic isolation and data-recovery tests before operational admission.
