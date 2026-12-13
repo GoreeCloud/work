@@ -15,4 +15,53 @@ jobs:
           node-version: 24.19.0
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
-      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --audit-level=moderate
+  project-engine:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: work_fixture
+          POSTGRES_PASSWORD: fixture_only
+          POSTGRES_DB: work_fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: engines/project
+    env:
+      DATABASE_URL: postgresql://work_fixture:fixture_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/work_fixture
+      REDIS_URL: redis://127.0.0.1:1/0
+      AMQP_URL: memory://
+      WEB_URL: http://localhost
+      APP_BASE_URL: http://localhost
+      AWS_ACCESS_KEY_ID: fixture
+      AWS_SECRET_ACCESS_KEY: fixture
+      AWS_EC2_METADATA_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python verify_import.py
+      - run: python -m pip install uv==0.12.21 pip-audit==2.10.1
+      - run: uv sync --locked --group test --group dev
+      - run: pip-audit --path .venv/lib/python3.12/site-packages --progress-spinner off
+      - run: uv run --no-sync python manage.py check --settings=plane.settings.test
+      - run: >-
+          uv run --no-sync pytest -o addopts=--nomigrations -q
+          plane/tests/unit/settings plane/tests/unit/utils/test_email.py
+          plane/tests/unit/utils/test_url.py plane/tests/unit/utils/test_path_validator.py
+          plane/tests/unit/bg_tasks/test_ssrf_advisories.py plane/tests/unit/bg_tasks/test_url_security.py
+          plane/tests/unit/bg_tasks/test_outbound_response_caps.py
+          plane/tests/contract/app/test_guest_issue_subresource_scope_app.py
+          plane/tests/contract/app/test_issue_id_project_scope_app.py
+          plane/tests/contract/app/test_draft_to_issue_owner_scope_app.py
+          plane/tests/contract/app/test_module_project_scope_app.py work_tests
+      - run: uv run --no-sync python manage.py migrate --settings=plane.settings.test --noinput
