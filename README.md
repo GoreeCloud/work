@@ -1,5 +1,16 @@
 # GoreeCloud Work
 
+| Document control | Value |
+| --- | --- |
+| Authority | GoreeCloud founder |
+| Status | Active engineering record |
+| Internal revision | rev.2 |
+| External version | 0.1.0 |
+| Last edited | 2026-12-13T14:18:26+00:00 |
+| Location | GoreeCloud/work/README.md |
+| Format | UTF-8 Markdown |
+
+
 **Your entire life and work, organized.**
 
 Independent clean-slate Rebranded Import for personal tasks, family planning and project management. Self-hosted, local-first target; no ads, subscriptions or feature paywalls. This is an engineering foundation, not a deployable platform or replacement for any live service.
