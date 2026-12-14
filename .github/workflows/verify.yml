@@ -70,5 +70,5 @@ jobs:
         env:
           WORK_IDENTITY_FIXTURE: '1'
         run: |
-          uv run --no-sync python manage.py makemigrations work_identity --check --dry-run --settings=work_identity.test_settings
-          uv run --no-sync pytest --ds=work_identity.test_settings -o addopts= -q work_identity/tests
+          uv run --no-sync python manage.py makemigrations work_identity --check --dry-run --settings=plane.settings.work_identity_fixture
+          uv run --no-sync pytest --ds=plane.settings.work_identity_fixture -o addopts= -q work_identity/tests
