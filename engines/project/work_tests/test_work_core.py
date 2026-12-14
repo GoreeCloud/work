@@ -149,3 +149,110 @@ def test_concurrent_retry_single_record(scope):
         first,second=[job.result(timeout=15) for job in jobs]
     assert first==second
     assert Issue.objects.filter(project=p).count()==1
+
+
+from work_core.service import edit, inbox_page, EditConflict, InboxCursor
+
+
+def test_edit_preserves_identity_creator_and_advances_version(scope):
+    original=capture(*args(scope),uuid4(),"Original",due_date=date(2026,12,14))
+    updated=edit(*args(scope),original.id,expected_version=original.version,title=" Updated ",priority="urgent",due_date=None)
+    assert updated.id==original.id and updated.title=="Updated"
+    assert updated.priority=="urgent" and updated.due_date is None
+    assert updated.version>original.version and read(*args(scope),original.id)==updated
+    row=Issue.objects.get(pk=original.id)
+    assert row.created_by_id==row.updated_by_id==scope[0].pk
+    assert edit(*args(scope),updated.id,expected_version=updated.version,title="Updated")==updated
+
+
+def test_stale_edit_never_overwrites(scope):
+    original=capture(*args(scope),uuid4(),"First")
+    current=edit(*args(scope),original.id,expected_version=original.version,title="Second")
+    with pytest.raises(EditConflict):
+        edit(*args(scope),original.id,expected_version=original.version,title="Stale")
+    assert read(*args(scope),original.id)==current
+
+
+def test_state_transition_completion_and_reopen(scope):
+    original=capture(*args(scope),uuid4(),"Finish")
+    done=State.objects.create(project=scope[2],name="Done",color="#60646C",group="completed")
+    updated=edit(*args(scope),original.id,expected_version=original.version,state_id=done.pk)
+    assert updated.state=="completed" and Issue.objects.get(pk=original.id).completed_at is not None
+    assert inbox_page(*args(scope))==((),None)
+    todo=State.objects.get(project=scope[2],default=True)
+    reopened=edit(*args(scope),original.id,expected_version=updated.version,state_id=todo.pk)
+    assert reopened.state=="unstarted" and Issue.objects.get(pk=original.id).completed_at is None
+    assert inbox_page(*args(scope))==((reopened,),None)
+
+
+def test_edit_rejects_foreign_state(scope):
+    item=capture(*args(scope),uuid4(),"One")
+    other=Project.objects.create(workspace=scope[1],name="Other",identifier="OTHER")
+    state=State.objects.create(project=other,name="Done",color="#60646C",group="completed")
+    with pytest.raises(ValidationError):
+        edit(*args(scope),item.id,expected_version=item.version,state_id=state.pk)
+    assert read(*args(scope),item.id)==item
+
+
+@pytest.mark.parametrize("changes",[{"title":""},{"priority":"wrong"},{"due_date":datetime(2026,12,14)},{"state_id":"bad"}])
+def test_edit_invalid_fields_atomic(scope,changes):
+    item=capture(*args(scope),uuid4(),"One")
+    with pytest.raises(ValidationError):
+        edit(*args(scope),item.id,expected_version=item.version,**changes)
+    assert read(*args(scope),item.id)==item
+
+
+def test_edit_revocation(scope):
+    item=capture(*args(scope),uuid4(),"One")
+    ProjectMember.objects.filter(project=scope[2],member=scope[0]).update(is_active=False)
+    with pytest.raises(PermissionDenied):
+        edit(*args(scope),item.id,expected_version=item.version,title="Denied")
+
+
+def test_paging_tied_dates_and_new_insert(scope):
+    items=[capture(*args(scope),uuid4(),str(i)) for i in range(5)]
+    Issue.objects.filter(project=scope[2]).update(created_at=items[0].version)
+    first,cursor=inbox_page(*args(scope),limit=2)
+    newest=capture(*args(scope),uuid4(),"Newest")
+    second,cursor=inbox_page(*args(scope),limit=2,after=cursor)
+    last,cursor=inbox_page(*args(scope),limit=2,after=cursor)
+    ids=[item.id for item in (*first,*second,*last)]
+    assert ids==sorted(item.id for item in items)
+    assert cursor is None and newest.id not in ids
+
+
+def test_paging_rejects_mismatched_cursor(scope):
+    capture(*args(scope),uuid4(),"First")
+    capture(*args(scope),uuid4(),"Second")
+    _,cursor=inbox_page(*args(scope),limit=1)
+    bad=InboxCursor(uuid4(),cursor.workspace_id,cursor.project_id,cursor.created_at,cursor.item_id)
+    with pytest.raises(ValidationError):
+        inbox_page(*args(scope),after=bad)
+    with pytest.raises(ValidationError):
+        inbox_page(*args(scope),limit=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_edits_one_winner(scope):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from django.db import close_old_connections, connections
+    u,w,p=scope
+    item=capture(*args(scope),uuid4(),"Initial")
+    gate=Barrier(2)
+    def attempt(title):
+        close_old_connections()
+        try:
+            actor=User.objects.get(pk=u.pk)
+            gate.wait(timeout=5)
+            try:
+                return edit(actor,w.pk,p.pk,item.id,expected_version=item.version,title=title)
+            except EditConflict:
+                return None
+        finally:
+            connections.close_all()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs=[pool.submit(attempt,title) for title in ("First","Second")]
+        results=[j.result(timeout=15) for j in jobs]
+    winners=[r for r in results if r is not None]
+    assert len(winners)==1 and read(*args(scope),item.id)==winners[0]
