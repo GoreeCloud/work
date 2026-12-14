@@ -256,3 +256,94 @@ def test_concurrent_edits_one_winner(scope):
         results=[j.result(timeout=15) for j in jobs]
     winners=[r for r in results if r is not None]
     assert len(winners)==1 and read(*args(scope),item.id)==winners[0]
+
+
+def test_original_capture_replay_after_edit(scope):
+    token=uuid4()
+    item=capture(*args(scope),token,"Original")
+    updated=edit(*args(scope),item.id,expected_version=item.version,title="Updated")
+    assert capture(*args(scope),token,"Original")==updated
+    with pytest.raises(CaptureConflict):
+        capture(*args(scope),token,"Updated")
+
+
+def test_receipt_survives_hard_delete(scope):
+    from work_ledger.models import CaptureReceipt
+    token=uuid4()
+    item=capture(*args(scope),token,"Deleted")
+    Issue.objects.filter(pk=item.id).delete(soft=False)
+    assert CaptureReceipt.objects.filter(pk=item.id).exists()
+    with pytest.raises(CaptureConflict):
+        capture(*args(scope),token,"Deleted")
+    assert not Issue.objects.filter(pk=item.id).exists()
+
+
+def test_receipt_and_item_rollback_together(scope):
+    from unittest.mock import patch
+    from work_ledger.models import CaptureReceipt
+    token=uuid4()
+    with patch.object(CaptureReceipt.objects,"create",side_effect=RuntimeError("fixture rollback")):
+        with pytest.raises(RuntimeError):
+            capture(*args(scope),token,"Retry")
+    assert not Issue.objects.filter(project=scope[2]).exists()
+    assert not CaptureReceipt.objects.exists()
+    assert capture(*args(scope),token,"Retry").title=="Retry"
+
+
+def test_http_capture_read_edit_replay(scope):
+    from rest_framework.test import APIClient
+    u,w,p=scope
+    client=APIClient()
+    client.force_authenticate(user=u)
+    url=f'/fixture/v1/workspaces/{w.pk}/projects/{p.pk}/items/'
+    body={'capture_token':str(uuid4()),'title':'Original','priority':'high'}
+    response=client.post(url,body,format='json')
+    assert response.status_code==200, response.data
+    assert response['Cache-Control']=='no-store'
+    item=response.json()
+    detail=url+item['id']+'/'
+    assert client.get(detail).json()==item
+    updated=client.patch(detail,{'expected_version':item['version'],'title':'Updated'},format='json')
+    assert updated.status_code==200,updated.data
+    assert updated.json()['id']==item['id']
+    assert client.post(url,body,format='json').json()==updated.json()
+    assert client.patch(detail,{'expected_version':item['version'],'title':'Stale'},format='json').status_code==409
+    assert client.get(url+'?limit=1').json()=={'items':[updated.json()],'has_more':False}
+
+
+def test_http_rejects_anonymous_and_scope(scope):
+    from rest_framework.test import APIClient
+    u,w,p=scope
+    client=APIClient()
+    url=f'/fixture/v1/workspaces/{w.pk}/projects/{p.pk}/items/'
+    assert client.get(url).status_code in (401,403)
+    client.force_authenticate(user=u)
+    wrong=f'/fixture/v1/workspaces/{uuid4()}/projects/{p.pk}/items/'
+    assert client.get(wrong).status_code==404
+    ProjectMember.objects.filter(project=p,member=u).update(is_active=False)
+    assert client.get(url).status_code==404
+
+
+def test_http_strict_fields_and_revision(scope):
+    from rest_framework.test import APIClient
+    u,w,p=scope
+    client=APIClient()
+    client.force_authenticate(user=u)
+    url=f'/fixture/v1/workspaces/{w.pk}/projects/{p.pk}/items/'
+    assert client.post(url,{'capture_token':str(uuid4()),'title':'One','actor_id':str(u.pk)},format='json').status_code==400
+    assert client.get(url+'?limit=0').status_code==400
+    assert client.get(url+'?limit=1&limit=2').status_code==400
+    item=capture(*args(scope),uuid4(),'One')
+    detail=url+str(item.id)+'/'
+    assert client.patch(detail,{'expected_version':'2026-12-14T12:00:00','title':'Bad'},format='json').status_code==400
+    assert read(*args(scope),item.id)==item
+
+
+def test_http_fixture_disabled(scope,settings):
+    from rest_framework.test import APIClient
+    u,w,p=scope
+    settings.WORK_ITEM_CORE_FIXTURE_ENABLED=False
+    client=APIClient()
+    client.force_authenticate(user=u)
+    url=f'/fixture/v1/workspaces/{w.pk}/projects/{p.pk}/items/'
+    assert client.get(url).status_code==404

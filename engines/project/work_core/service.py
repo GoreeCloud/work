@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Internal, test-only work item service. No HTTP routes or independent task store."""
 from dataclasses import dataclass
+import hashlib
+import json
 from datetime import date, datetime
 from uuid import UUID, uuid5
 
@@ -91,12 +93,20 @@ def capture(actor, workspace_id, project_id, capture_token, title, *, priority="
         raise ValidationError("Expected a date")
     # Stable per-actor, per-project capture identity. Never duplicate an existing row.
     item_id = uuid5(_NAMESPACE, f"{actor.pk}:{workspace_id}:{project_id}:{capture_token}")
-    existing = Issue._base_manager.filter(pk=item_id).first()
-    if existing is not None:
+    # Store only a request digest and the scoped item UUID; never a duplicate task.
+    from work_ledger.models import CaptureReceipt
+    payload = json.dumps([str(item_id), title, priority, due_date.isoformat() if due_date else None],
+                         ensure_ascii=True, separators=(",", ":"))
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    receipt = CaptureReceipt.objects.filter(pk=item_id).first()
+    if receipt is not None:
         visible = _visible(project).select_related("state").filter(pk=item_id, created_by_id=actor.pk).first()
-        if visible is None or (visible.name, visible.priority, visible.target_date) != (title, priority, due_date):
+        if visible is None or receipt.request_digest != digest:
             raise CaptureConflict("Capture token cannot be reused")
         return _view(visible)
+    if Issue._base_manager.filter(pk=item_id).exists():
+        # Legacy or independently written rows have no verified original request.
+        raise CaptureConflict("Capture token cannot be reused")
     state = State.objects.filter(project=project, workspace_id=workspace_id,
                                  default=True, is_triage=False, group__in=(StateGroup.BACKLOG, StateGroup.UNSTARTED)).first()
     if state is None:
@@ -104,6 +114,7 @@ def capture(actor, workspace_id, project_id, capture_token, title, *, priority="
     issue = Issue(id=item_id, project=project, workspace_id=workspace_id,
                   state=state, name=title, priority=priority, target_date=due_date)
     issue.save(created_by_id=actor.pk)
+    CaptureReceipt.objects.create(item_id=item_id, request_digest=digest)
     return _view(issue)
 
 
