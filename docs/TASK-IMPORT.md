@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.1 |
+| Internal revision | rev.2 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T18:22:28+00:00 |
+| Last edited | 2026-12-22T19:20:02+00:00 |
 | Location | GoreeCloud/work/docs/TASK-IMPORT.md |
 | Format | UTF-8 Markdown |
 
@@ -68,4 +68,6 @@ On isolated PostgreSQL 16, 27 cases passed with invented tasks. A trial with a p
 
 The trial needed one decision: a task whose status is not in the folder's vocabulary.
 
-Not covered: Work as the authority, writing changes back to Markdown, and showing an item's text through the API.
+Imported text can be read and edited through the API; see [Unified work-item core](WORK-ITEM-CORE.md).
+
+Not covered: Work as the authority, and writing changes back to Markdown.

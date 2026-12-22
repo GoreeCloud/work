@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.8 |
+| Internal revision | rev.9 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T18:22:28+00:00 |
+| Last edited | 2026-12-22T19:20:02+00:00 |
 | Location | GoreeCloud/work/docs/WORK-ITEM-CORE.md |
 | Format | UTF-8 Markdown |
 
@@ -57,6 +57,8 @@ Still test-only: every entry point stays behind the fixture gate, and production
 **Agenda.** Overdue, due-today and upcoming open items across every project the person belongs to, using the date in the timezone they name. Each list is capped and says when it was cut.
 
 **Evidence.** On isolated PostgreSQL 16, 30 new cases passed against real migrations, and the 39 earlier core and privacy cases passed. Removing the lock order, the blocker check, the audience check or per-item delivery order each made a test fail. All 797 upstream paths are unchanged apart from the eight recorded patches.
+
+**Text.** `GET …/items/{id}/text/` returns an item's full text, its format and its version; lists and items never include it. Change it with `text` in the normal edit, up to 1 MiB. It is Markdown, returned exactly as saved and stored escaped, so it cannot run in a browser. A client that renders it must still treat it as untrusted. Text with formatting from elsewhere is returned as `plain`, and saving over it answers `text_not_editable`, because that would destroy the formatting. Events say that the text changed, never what it says.
 
 **Task import.** See [Import the task records](TASK-IMPORT.md).
 

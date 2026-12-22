@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.9 |
+| Internal revision | rev.10 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T18:22:28+00:00 |
+| Last edited | 2026-12-22T19:20:02+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -58,3 +58,8 @@ No tagged release or deployment.
 - Stop on anything unclear instead of guessing, undo the whole import on any failure, and never overwrite an item edited in Work.
 - 27 new fixture cases passed locally, and a trial of the real records matched in a disposable database. No release or deployment.
 - Update sqlparse to 0.6.1 for CVE-2026-112307. It is that project's last release, so a replacement needs watching.
+
+## Development checkpoint 11 — unreleased
+- Read an item's text at its own route, and edit it with the existing stale-version check. Imported tasks can now be read and updated in Work.
+- Text is exact and stored escaped. Formatted text from elsewhere is readable, and saving over it is refused.
+- 13 new fixture cases passed locally. No release or deployment.

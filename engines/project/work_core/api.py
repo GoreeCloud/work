@@ -15,8 +15,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from .limits import RateLimited, hit
 from .personal import spaces
-from .service import (agenda, capture, read, edit, inbox_page, promote, AudienceConfirmationRequired, CaptureConflict,
-                      EditConflict, InboxCursor, PromotionBlocked)
+from .service import (agenda, capture, read, edit, inbox_page, promote, read_text,
+                      AudienceConfirmationRequired, CaptureConflict, EditConflict, InboxCursor, PromotionBlocked,
+                      TextNotEditable)
 
 CURSOR_MAX_AGE = 24 * 60 * 60
 
@@ -88,6 +89,7 @@ class EditInput(StrictSerializer):
     priority = serializers.ChoiceField(choices=('none','low','medium','high','urgent'), required=False)
     due_date = serializers.DateField(required=False, allow_null=True)
     state_id = serializers.UUIDField(required=False)
+    text = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
 
 
 class PromotionInput(StrictSerializer):
@@ -117,6 +119,8 @@ class FixtureView(APIView):
                             headers={'Retry-After': str(exc.retry_after)})
         if isinstance(exc, PromotionBlocked):
             return Response({'error':'promotion_blocked', 'blockers':exc.blockers}, status=status.HTTP_409_CONFLICT)
+        if isinstance(exc, TextNotEditable):
+            return Response({'error':'text_not_editable'}, status=status.HTTP_409_CONFLICT)
         if isinstance(exc, AudienceConfirmationRequired):
             return Response({'error':'audience_confirmation_required'}, status=status.HTTP_409_CONFLICT)
         if isinstance(exc, (PermissionDenied, ObjectDoesNotExist)):
@@ -157,6 +161,12 @@ class ItemDetail(FixtureView):
         data=EditInput(data=request.data)
         data.is_valid(raise_exception=True)
         return Response(asdict(edit(request.user, workspace_id, project_id, item_id, **data.validated_data)))
+
+
+class ItemText(FixtureView):
+    def get(self, request, workspace_id, project_id, item_id):
+        query_values(request)
+        return Response(asdict(read_text(request.user, workspace_id, project_id, item_id)))
 
 
 class ItemPromotion(FixtureView):

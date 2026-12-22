@@ -13,7 +13,8 @@ from plane.db.models import Issue, IssueSequence, Project, State, User, Workspac
 from work_core.personal import ensure_personal_space
 from work_core.service import agenda, capture, edit, inbox_page
 from work_core.task_files import TaskFilesError, read_folder
-from work_core.task_import import TaskImportError, compare, from_body, import_plan, to_body
+from work_core.task_import import TaskImportError, compare, import_plan
+from work_core.text import from_body, to_body
 from work_ledger.models import ImportedRecord, WorkEvent
 
 ALPHA = {
@@ -202,7 +203,7 @@ def test_repeating_an_import_changes_only_what_changed(team, folder):
     assert result.missing == ["Alpha/ALP-005-bars.md"] and item("ALP-005").state.name == "Todo"
     assert item("ALP-001").state.name == "Blocked" and item("ALP-010").sequence_id == 10
     event = WorkEvent.objects.order_by("-id").filter(kind="item.edited").get()
-    assert event.changed_fields == ["body", "state"] and event.prior_version == versions["ALP-001"]
+    assert event.changed_fields == ["state", "text"] and event.prior_version == versions["ALP-001"]
 
 
 def test_changes_made_in_work_are_never_overwritten(team, folder):
