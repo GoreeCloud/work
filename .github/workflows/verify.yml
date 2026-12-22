@@ -88,3 +88,9 @@ jobs:
           . .venv/bin/activate
           pytest --ds=plane.settings.work_login_fixture -o addopts=--nomigrations -q work_tests/test_identity_sign_in.py work_tests/test_personal_spaces.py
           sh work_tests/run_identity_engine.sh
+      - name: Back up a populated Work database, restore it into a new one and use it
+        env:
+          WORK_CORE_FIXTURE: '1'
+        run: |
+          pg_dump --version
+          uv run --no-sync pytest --ds=plane.settings.work_login_fixture -o addopts= -q work_tests/test_recovery.py
