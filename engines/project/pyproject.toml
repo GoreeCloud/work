@@ -69,6 +69,8 @@ dependencies = [
     "pytz==2024.1",
     # jwt
     "PyJWT==2.15.1",
+    # OpenID Connect sign-in for work_identity (relying party only)
+    "Authlib==1.9.11",
     # OpenTelemetry
     "opentelemetry-api==1.45.2",
     "opentelemetry-sdk==1.45.2",

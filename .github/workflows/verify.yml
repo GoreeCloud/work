@@ -81,3 +81,10 @@ jobs:
         run: |
           uv run --no-sync python manage.py makemigrations work_identity --check --dry-run --settings=plane.settings.work_identity_fixture
           uv run --no-sync pytest --ds=plane.settings.work_identity_fixture -o addopts= -q work_identity/tests
+      - name: Verify Identity sign-in, then repeat it against the real engine
+        env:
+          WORK_CORE_FIXTURE: '1'
+        run: |
+          . .venv/bin/activate
+          pytest --ds=plane.settings.work_login_fixture -o addopts=--nomigrations -q work_tests/test_identity_sign_in.py
+          sh work_tests/run_identity_engine.sh

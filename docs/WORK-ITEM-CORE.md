@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.4 |
+| Internal revision | rev.5 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T08:51:09+00:00 |
+| Last edited | 2026-12-22T09:56:04+00:00 |
 | Location | GoreeCloud/work/docs/WORK-ITEM-CORE.md |
 | Format | UTF-8 Markdown |
 
@@ -48,7 +48,7 @@ Still test-only: every entry point stays behind the fixture gate, and production
 
 **Events and outbox.** Capture, edit and promotion each write one `WorkEvent` and one `OutboxDelivery` in the item's own transaction. An event holds IDs, revisions and changed field names, never titles or other content. A database trigger rejects every update except clearing the actor. `work_ledger.outbox` provides claim, acknowledge, fail, revive and health: leased, at-least-once, in order per item, with backoff from 30 seconds and a stop after eight attempts. A dead event does not hold back that item's later events, so consumers must deduplicate on `event_id` and compare `version`. There is no network transport and no Relay or Mesh integration.
 
-**Retention.** `manage.py work_ledger_maintenance` counts by default and changes data only with `--apply`. It blanks the request digest of deleted items (the capture token stays refused), prunes delivered events after at least 30 days, and can detach an account from its events. Nothing schedules it. Retention periods still need a founder decision.
+**Retention.** `manage.py work_ledger_maintenance` counts by default and changes data only with `--apply`. It blanks the request digest of deleted items (the capture token stays refused), prunes delivered events after at least 30 days, and can detach an account from its events. Nothing schedules it. By founder decision on December 22, 2026, the defaults stand: 365 days for delivered events and 30 days for deleted-item digests.
 
 **HTTP.** The inbox now returns `next_cursor`: signed, valid for 24 hours, and usable only by the same person in the same project. New routes: `POST …/items/{id}/promotion/` and `GET …/workspaces/{id}/agenda/`. Session writes without a CSRF token are refused, tested with a real session rather than forced authentication.
 
@@ -56,4 +56,4 @@ Still test-only: every entry point stays behind the fixture gate, and production
 
 **Evidence.** On isolated PostgreSQL 16, 30 new cases passed against real migrations, and the 39 earlier core and privacy cases passed. Removing the lock order, the blocker check, the audience check or per-item delivery order each made a test fail. All 797 upstream paths are unchanged apart from the eight recorded patches.
 
-**Still open.** Real Identity login, rate limits, personal-space provisioning, backup and restore of the ledger, moves between workspaces, importing the Markdown task records, and all six MIPS. Identity PR #3 conflicts with this branch only in `.github/workflows/verify.yml`; keep both added steps when combining them.
+**Still open.** Rate limits, personal-space provisioning, backup and restore of the ledger, moves between workspaces, importing the Markdown task records, and all six MIPS. Identity sign-in is described in [Sign in with Identity](IDENTITY-SIGN-IN.md).
