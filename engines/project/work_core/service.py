@@ -17,6 +17,8 @@ from plane.db.models import (DeployBoard, FileAsset, Issue, IssueSequence, Proje
 from plane.db.models.state import StateGroup
 from plane.utils.uuid import convert_uuid_to_integer
 
+from .text import checked, from_body, readable, to_body
+
 _NAMESPACE = UUID("72db9542-4b6b-49ee-a941-9dd3612434ca")
 _ROLES = (15, 20)
 _PRIORITIES = frozenset(("none", "low", "medium", "high", "urgent"))
@@ -31,6 +33,14 @@ class WorkItem:
     priority: str
     due_date: date | None
     state: str
+    version: datetime
+
+
+@dataclass(frozen=True)
+class ItemText:
+    id: UUID
+    text: str
+    format: str
     version: datetime
 
 
@@ -145,6 +155,16 @@ def read(actor, workspace_id, project_id, item_id):
 
 
 @transaction.atomic
+def read_text(actor, workspace_id, project_id, item_id):
+    """The item's full text. Separate from the item, so lists never carry it."""
+    project = _scope(actor, workspace_id, project_id)
+    item = _visible(project).filter(pk=_uuid(item_id)).first()
+    if item is None:
+        raise ObjectDoesNotExist("Work item unavailable")
+    return ItemText(item.pk, *readable(item.description_html), item.updated_at)
+
+
+@transaction.atomic
 def inbox(actor, workspace_id, project_id, *, limit=50):
     project = _scope(actor, workspace_id, project_id)
     if type(limit) is not int or not 1 <= limit <= 100:
@@ -154,12 +174,17 @@ def inbox(actor, workspace_id, project_id, *, limit=50):
     return tuple(_view(item) for item in rows[:limit]), len(rows) > limit
 
 
+class TextNotEditable(Exception):
+    """The body has formatting that saving plain text would destroy."""
+
+
 class EditConflict(Exception):
     """The client read a revision that is no longer current."""
 
 
 _UNSET = object()
-_PUBLIC_FIELDS = {"name": "title", "priority": "priority", "target_date": "due_date", "state": "state"}
+_PUBLIC_FIELDS = {"name": "title", "priority": "priority", "target_date": "due_date", "state": "state",
+                  "description_html": "text"}
 
 
 def _aware(value):
@@ -170,7 +195,7 @@ def _aware(value):
 
 @transaction.atomic
 def edit(actor, workspace_id, project_id, item_id, *, expected_version,
-         title=_UNSET, priority=_UNSET, due_date=_UNSET, state_id=_UNSET):
+         title=_UNSET, priority=_UNSET, due_date=_UNSET, state_id=_UNSET, text=_UNSET):
     project = _scope(actor, workspace_id, project_id)
     _aware(expected_version)
     item = _visible(project).select_related("state").select_for_update(of=("self",)).filter(pk=_uuid(item_id)).first()
@@ -199,6 +224,13 @@ def edit(actor, workspace_id, project_id, item_id, *, expected_version,
         if state is None:
             raise ValidationError("State must belong to this project")
         changes["state"] = state
+    if text is not _UNSET:
+        checked(text)
+        current = from_body(item.description_html)
+        if current is None:
+            raise TextNotEditable("Work item has formatted text")
+        if current != text:
+            changes["description_html"] = to_body(text)
     changed = []
     for field, value in changes.items():
         if getattr(item, field) != value:

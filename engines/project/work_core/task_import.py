@@ -5,7 +5,6 @@ Each folder becomes a private project and each file one item. Items keep their n
 BKP-006 is still BKP-6, and hold the file's exact text. Running it again changes only what
 changed in the files, and never overwrites something edited in Work.
 """
-import html
 from dataclasses import dataclass, field
 
 from django.core.exceptions import PermissionDenied
@@ -16,12 +15,12 @@ from plane.db.models import (DEFAULT_STATES, Issue, IssueSequence, Project, Proj
 
 from .service import _account
 from .task_files import digest
+from .text import from_body, to_body
 
 SOURCE = "goreecloud-task-projects"
 _STATE_NAMES = {"planned": "Backlog", "ready": "Todo", "in-progress": "In Progress", "blocked": "Blocked",
                 "completed": "Done", "cancelled": "Cancelled"}
 _PRIORITY = {"Critical": "urgent", "High": "high", "Normal": "medium", "Low": "low", "Optional": "none"}
-_OPEN, _CLOSE = '<pre data-work-source="markdown">', "</pre>"
 
 
 class TaskImportError(Exception):
@@ -39,17 +38,6 @@ class Result:
     unchanged: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
-
-
-def to_body(text):
-    """Store Markdown as inert, escaped text, so nothing in a file can run in a browser."""
-    return _OPEN + html.escape(text) + _CLOSE
-
-
-def from_body(body):
-    if not (body.startswith(_OPEN) and body.endswith(_CLOSE)):
-        return None
-    return html.unescape(body[len(_OPEN):-len(_CLOSE)])
 
 
 def _administrator(actor, workspace_id):
@@ -106,7 +94,7 @@ def _update_item(actor, item, task):
     from work_ledger.models import WorkEvent
     from work_ledger.outbox import record
     public = {"name": "title", "state": "state", "priority": "priority", "target_date": "due_date",
-              "description_html": "body"}
+              "description_html": "text"}
     changed, before = [], item.updated_at
     for name, value in _values(item.project, task).items():
         if getattr(item, name) != value:
