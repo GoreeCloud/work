@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.7 |
+| Internal revision | rev.8 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T12:30:32+00:00 |
+| Last edited | 2026-12-22T18:22:28+00:00 |
 | Location | GoreeCloud/work/docs/WORK-ITEM-CORE.md |
 | Format | UTF-8 Markdown |
 
@@ -58,4 +58,6 @@ Still test-only: every entry point stays behind the fixture gate, and production
 
 **Evidence.** On isolated PostgreSQL 16, 30 new cases passed against real migrations, and the 39 earlier core and privacy cases passed. Removing the lock order, the blocker check, the audience check or per-item delivery order each made a test fail. All 797 upstream paths are unchanged apart from the eight recorded patches.
 
-**Still open.** Importing the Markdown task records, and all six MIPS. Identity sign-in is described in [Sign in with Identity](IDENTITY-SIGN-IN.md).
+**Task import.** See [Import the task records](TASK-IMPORT.md).
+
+**Still open.** All six MIPS. Identity sign-in is described in [Sign in with Identity](IDENTITY-SIGN-IN.md).

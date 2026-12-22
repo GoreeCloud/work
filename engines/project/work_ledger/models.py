@@ -25,6 +25,7 @@ class WorkEvent(models.Model):
         CAPTURED = "item.captured"
         EDITED = "item.edited"
         PROMOTED = "item.promoted"
+        IMPORTED = "item.imported"
 
     event_id = models.UUIDField(default=uuid4, unique=True, editable=False)
     kind = models.CharField(max_length=32, choices=Kind.choices)
@@ -82,3 +83,17 @@ class RateWindow(models.Model):
     window_start = models.BigIntegerField()
     expires_at = models.BigIntegerField(db_index=True)
     count = models.PositiveIntegerField()
+
+
+class ImportedRecord(models.Model):
+    """Which project or item came from which file, and what both looked like then. Holds no task text."""
+
+    workspace_id = models.UUIDField()
+    path = models.CharField(max_length=500)
+    target_id = models.UUIDField()  # No foreign key: a deleted item must not be imported again.
+    fingerprint = models.CharField(max_length=64)
+    version = models.DateTimeField()
+    imported_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["workspace_id", "path"], name="work_import_path_unique")]
