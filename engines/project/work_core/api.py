@@ -2,6 +2,8 @@
 """Internal HTTP contract for synthetic fixture tests only."""
 from dataclasses import asdict
 from datetime import datetime
+from uuid import UUID
+from django.core import signing
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.utils import timezone
 from rest_framework import serializers, status
@@ -11,7 +13,44 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .service import capture, read, edit, inbox_page, CaptureConflict, EditConflict
+from .service import (agenda, capture, read, edit, inbox_page, promote, AudienceConfirmationRequired, CaptureConflict,
+                      EditConflict, InboxCursor, PromotionBlocked)
+
+CURSOR_MAX_AGE = 24 * 60 * 60
+
+
+def _cursor_salt(actor_id, workspace_id, project_id):
+    # Scope lives in the signature, so a cursor fails for anyone else and reveals no account ID.
+    return f'work.inbox.v1:{actor_id}:{workspace_id}:{project_id}'
+
+
+def encode_cursor(cursor):
+    return signing.dumps([cursor.created_at.isoformat(), str(cursor.item_id)],
+                         salt=_cursor_salt(cursor.actor_id, cursor.workspace_id, cursor.project_id))
+
+
+def decode_cursor(raw, actor_id, workspace_id, project_id):
+    if len(raw) > 512:
+        raise ValidationError('Invalid cursor')
+    try:
+        created_at, item_id = signing.loads(raw, salt=_cursor_salt(actor_id, workspace_id, project_id),
+                                            max_age=CURSOR_MAX_AGE)
+        return InboxCursor(actor_id, workspace_id, project_id, datetime.fromisoformat(created_at), UUID(item_id))
+    except (signing.BadSignature, ValueError, TypeError) as error:
+        raise ValidationError('Invalid cursor') from error
+
+
+def query_values(request, *allowed):
+    params = request.query_params
+    if set(params) - set(allowed) or any(len(params.getlist(key)) > 1 for key in params):
+        raise ValidationError('Invalid query')
+    return params
+
+
+def bounded_int(raw):
+    if len(raw) > 3 or not raw.isascii() or not raw.isdecimal():
+        raise ValidationError('Invalid number')
+    return int(raw)
 
 
 class StrictSerializer(serializers.Serializer):
@@ -49,6 +88,13 @@ class EditInput(StrictSerializer):
     state_id = serializers.UUIDField(required=False)
 
 
+class PromotionInput(StrictSerializer):
+    expected_version = RevisionField()
+    target_project_id = serializers.UUIDField()
+    target_state_id = serializers.UUIDField(required=False)
+    acknowledge_audience = serializers.BooleanField(required=False)
+
+
 class FixtureView(APIView):
     authentication_classes = (SessionAuthentication,)
     permission_classes = (IsAuthenticated,)
@@ -58,6 +104,10 @@ class FixtureView(APIView):
     def handle_exception(self, exc):
         if isinstance(exc, (CaptureConflict, EditConflict)):
             return Response({'error':'conflict'}, status=status.HTTP_409_CONFLICT)
+        if isinstance(exc, PromotionBlocked):
+            return Response({'error':'promotion_blocked', 'blockers':exc.blockers}, status=status.HTTP_409_CONFLICT)
+        if isinstance(exc, AudienceConfirmationRequired):
+            return Response({'error':'audience_confirmation_required'}, status=status.HTTP_409_CONFLICT)
         if isinstance(exc, (PermissionDenied, ObjectDoesNotExist)):
             return Response({'error':'unavailable'}, status=status.HTTP_404_NOT_FOUND)
         if isinstance(exc, ValidationError):
@@ -78,14 +128,14 @@ class Items(FixtureView):
         return Response(asdict(capture(request.user, workspace_id, project_id, **data.validated_data)))
 
     def get(self, request, workspace_id, project_id):
-        # Only the first bounded page is admitted to HTTP until cursor encoding is qualified.
-        if set(request.query_params) - {'limit'} or len(request.query_params.getlist('limit')) > 1:
-            raise ValidationError('Invalid query')
-        raw = request.query_params.get('limit','50')
-        if len(raw)>3 or not raw.isascii() or not raw.isdecimal():
-            raise ValidationError('Invalid limit')
-        items, cursor = inbox_page(request.user, workspace_id, project_id, limit=int(raw))
-        return Response({'items':[asdict(item) for item in items], 'has_more':cursor is not None})
+        params = query_values(request, 'limit', 'cursor')
+        after = None
+        if 'cursor' in params:
+            after = decode_cursor(params['cursor'], request.user.pk, workspace_id, project_id)
+        items, cursor = inbox_page(request.user, workspace_id, project_id,
+                                   limit=bounded_int(params.get('limit', '50')), after=after)
+        return Response({'items':[asdict(item) for item in items], 'has_more':cursor is not None,
+                         'next_cursor':encode_cursor(cursor) if cursor else None})
 
 
 class ItemDetail(FixtureView):
@@ -96,3 +146,18 @@ class ItemDetail(FixtureView):
         data=EditInput(data=request.data)
         data.is_valid(raise_exception=True)
         return Response(asdict(edit(request.user, workspace_id, project_id, item_id, **data.validated_data)))
+
+
+class ItemPromotion(FixtureView):
+    def post(self, request, workspace_id, project_id, item_id):
+        data = PromotionInput(data=request.data)
+        data.is_valid(raise_exception=True)
+        return Response(asdict(promote(request.user, workspace_id, project_id, item_id, **data.validated_data)))
+
+
+class WorkspaceAgenda(FixtureView):
+    def get(self, request, workspace_id):
+        params = query_values(request, 'timezone', 'days', 'limit')
+        return Response(asdict(agenda(request.user, workspace_id, timezone_name=params.get('timezone'),
+                                      horizon_days=bounded_int(params.get('days', '7')),
+                                      limit=bounded_int(params.get('limit', '50')))))
