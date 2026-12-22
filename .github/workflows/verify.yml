@@ -88,3 +88,10 @@ jobs:
           . .venv/bin/activate
           pytest --ds=plane.settings.work_login_fixture -o addopts=--nomigrations -q work_tests/test_identity_sign_in.py work_tests/test_personal_spaces.py
           sh work_tests/run_identity_engine.sh
+      - name: Back up a populated Work database, restore it into a new one and use it
+        env:
+          WORK_CORE_FIXTURE: '1'
+        run: |
+          # The runner's own tools are newer than the server, which work_backup refuses.
+          sh work_tests/container_pg_tools.sh ${{ job.services.postgres.id }} "$RUNNER_TEMP/pg"
+          WORK_PG_BIN="$RUNNER_TEMP/pg" uv run --no-sync pytest --ds=plane.settings.work_login_fixture -o addopts= -q work_tests/test_recovery.py

@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.7 |
+| Internal revision | rev.8 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T11:41:51+00:00 |
+| Last edited | 2026-12-22T12:30:32+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -46,3 +46,9 @@ No tagged release or deployment.
 - Add a list of usable spaces and an agenda across all of them.
 - Limit sign-in and API requests, counted exactly in PostgreSQL; ignore forwarded addresses from untrusted sources.
 - 16 new cases passed. No release or deployment.
+
+## Development checkpoint 9 — unreleased
+- Back up, check and restore the whole Work database with `work_backup`, comparing every table after a restore.
+- End sessions and turn off Identity links after a restore, so an old backup cannot let anyone back in.
+- Refuse PostgreSQL tools that do not match the server, because their backups may not restore.
+- 15 new cases passed. No release or deployment.
