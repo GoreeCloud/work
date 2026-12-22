@@ -37,19 +37,21 @@ class Delivery:
     actor_id: UUID | None
     workspace_id: UUID
     project_id: UUID
+    source_workspace_id: UUID | None
     source_project_id: UUID | None
     item_id: UUID
     version: datetime
     changed_fields: tuple[str, ...]
 
 
-def record(kind, *, actor_id, item, prior_version=None, source_project_id=None, changed_fields=()):
+def record(kind, *, actor_id, item, prior_version=None, source=None, changed_fields=()):
     """Append the audit fact and its delivery. Must share the item's transaction."""
     if not connection.in_atomic_block:
         raise RuntimeError("Work events must be recorded inside the item's transaction")
     event = WorkEvent.objects.create(
         kind=kind, actor_id=actor_id, workspace_id=item.workspace_id, project_id=item.project_id,
-        source_project_id=source_project_id, item_id=item.pk, prior_version=prior_version,
+        source_workspace_id=source.workspace_id if source else None, source_project_id=source.pk if source else None,
+        item_id=item.pk, prior_version=prior_version,
         version=item.updated_at, changed_fields=sorted(changed_fields))
     OutboxDelivery.objects.create(event=event)
     return event
@@ -82,8 +84,8 @@ def claim(*, limit=20, lease_seconds=60):
         row.save(update_fields=["status", "attempts", "lease_token", "lease_expires_at"])
         event = row.event
         claimed.append(Delivery(row.lease_token, row.attempts, event.event_id, event.kind, event.actor_id,
-                                event.workspace_id, event.project_id, event.source_project_id, event.item_id,
-                                event.version, tuple(event.changed_fields)))
+                                event.workspace_id, event.project_id, event.source_workspace_id,
+                                event.source_project_id, event.item_id, event.version, tuple(event.changed_fields)))
     return tuple(claimed)
 
 

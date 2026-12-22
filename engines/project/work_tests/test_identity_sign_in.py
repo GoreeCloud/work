@@ -179,7 +179,9 @@ def test_session_reaches_the_core_api_but_grants_no_membership(provider):
     items = f"/fixture/v1/workspaces/{workspace.pk}/projects/{project.pk}/items/"
     browser = Browser()
     assert browser.get(items).status_code == 401
+    assert browser.get("/fixture/v1/spaces/").status_code == 401
     browser.sign_in(provider)
+    assert [space["personal"] for space in browser.get("/fixture/v1/spaces/").json()["spaces"]] == [True]
     assert browser.get(items).status_code == 404
     WorkspaceMember.objects.create(workspace=workspace, member=user, role=15)
     ProjectMember.objects.create(project=project, member=user, role=15)
@@ -216,6 +218,7 @@ def test_unadmitted_people_are_refused_and_nothing_is_created(provider, setup):
     response = browser.sign_in(provider)
     assert (response.status_code, response.json()) == (403, {"error": "not_admitted"})
     assert not browser.signed_in and User.objects.count() == users and IdentityAssociation.objects.count() == 1
+    assert not Workspace.objects.exists()
 
 
 def test_matching_email_is_never_used(provider):
@@ -327,6 +330,8 @@ def test_new_attempt_replaces_the_old_one_and_attempts_expire(provider):
     assert browser.finish(second).status_code == 303
     late = Browser()
     query = late.start(provider)
+    waiting = Session.objects.get(session_key=late.client.cookies["session-id"].value)
+    assert waiting.expire_date <= timezone.now() + timedelta(seconds=oidc.ATTEMPT_SECONDS)
     with freeze_time(timezone.now() + timedelta(seconds=oidc.ATTEMPT_SECONDS + 5)):
         assert late.finish(query).status_code == 400
 

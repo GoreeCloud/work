@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from uuid import uuid4
 
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -30,6 +31,7 @@ class WorkEvent(models.Model):
     actor_id = models.UUIDField(null=True, db_index=True)
     workspace_id = models.UUIDField()
     project_id = models.UUIDField()
+    source_workspace_id = models.UUIDField(null=True)
     source_project_id = models.UUIDField(null=True)
     item_id = models.UUIDField()
     prior_version = models.DateTimeField(null=True)
@@ -61,3 +63,22 @@ class OutboxDelivery(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["status", "available_at"], name="work_outbox_due_idx")]
+
+
+class PersonalSpace(models.Model):
+    """One private workspace and inbox per person. Work refuses everyone else, whatever memberships say."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True,
+                                related_name="work_personal_space")
+    workspace = models.OneToOneField("db.Workspace", on_delete=models.CASCADE, related_name="+")
+    inbox = models.OneToOneField("db.Project", on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class RateWindow(models.Model):
+    """Request count for one subject in one window. The key is an HMAC, so no address or account is readable."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    window_start = models.BigIntegerField()
+    expires_at = models.BigIntegerField(db_index=True)
+    count = models.PositiveIntegerField()

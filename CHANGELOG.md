@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.6 |
+| Internal revision | rev.7 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T09:56:04+00:00 |
+| Last edited | 2026-12-22T11:41:51+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -39,3 +39,10 @@ No tagged release or deployment.
 - Hide the one-time sign-in code from the imported request logger.
 - Add Authlib 1.9.11 and joserfc 1.8.0.
 - 71 synthetic cases and 4 against Keycloak 26.8.4 passed. No release or deployment.
+
+## Development checkpoint 8 — unreleased
+- Give each person a private workspace and Inbox at first sign-in, closed to everyone else whatever memberships say.
+- Move items between workspaces with the same UUID, and record where they came from.
+- Add a list of usable spaces and an agenda across all of them.
+- Limit sign-in and API requests, counted exactly in PostgreSQL; ignore forwarded addresses from untrusted sources.
+- 16 new cases passed. No release or deployment.

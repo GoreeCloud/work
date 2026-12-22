@@ -110,6 +110,7 @@ def begin(session, *, fresh=False):
         raise SignInUnavailable(type(error).__name__) from error
     session[ATTEMPT_KEY] = {"state": request["state"], "nonce": request["nonce"], "verifier": request["code_verifier"],
                             "started": int(time.time()), "fresh": fresh}
+    session.set_expiry(ATTEMPT_SECONDS)  # An abandoned attempt should not leave a week-long session row.
     return request["url"]
 
 

@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.1 |
+| Internal revision | rev.2 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T09:56:04+00:00 |
+| Last edited | 2026-12-22T11:41:51+00:00 |
 | Location | GoreeCloud/work/docs/IDENTITY-SIGN-IN.md |
 | Format | UTF-8 Markdown |
 
@@ -35,7 +35,7 @@ python manage.py work_identity_admission admit --user ACCOUNT_UUID --issuer ISSU
 python manage.py work_identity_admission revoke --user ACCOUNT_UUID
 ```
 
-Revoking also ends the account's sessions. A linked person still needs workspace and project membership to see anything. Administrator, service and disabled accounts cannot use this route. Two people with the same email in separate Identity Spaces stay separate people.
+Revoking also ends the account's sessions. A linked person gets their own [personal space](PERSONAL-SPACES.md) and still needs membership to see anything shared. Administrator, service and disabled accounts cannot use this route. Two people with the same email in separate Identity Spaces stay separate people.
 
 ## Configuration
 
@@ -52,4 +52,4 @@ Identity requires a maintained OpenID Connect library. Authlib had serious signa
 
 ## Not covered
 
-A sign-in page and the secondary email and password button, rate limits, logout started from Identity, native apps, real browsers, and any live registration. If Identity disables someone, they cannot sign in to Work again, but a Work session already open lasts until it expires or is revoked here.
+A sign-in page and the secondary email and password button, logout started from Identity, native apps, real browsers, and any live registration. If Identity disables someone, they cannot sign in to Work again, but a Work session already open lasts until it expires or is revoked here.
