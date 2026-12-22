@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.5 |
+| Internal revision | rev.6 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T09:19:56+00:00 |
+| Last edited | 2026-12-22T09:56:04+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -32,3 +32,10 @@ No tagged release or deployment.
 - Add ledger retention and account erasure, dry-run by default.
 - Add signed inbox cursors, a workspace agenda, and CSRF tests using a real session.
 - 30 new and 39 existing fixture cases passed locally. No release or deployment.
+
+## Development checkpoint 7 — unreleased
+- Sign in through GoreeCloud Identity with authorization code and PKCE; no passwords, tokens or email matching in Work.
+- Link and revoke accounts with `work_identity_admission`; revoked access ends on the next request.
+- Hide the one-time sign-in code from the imported request logger.
+- Add Authlib 1.9.11 and joserfc 1.8.0.
+- 71 synthetic cases and 4 against Keycloak 26.8.4 passed. No release or deployment.

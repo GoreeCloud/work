@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Real sign-ins through the Keycloak version GoreeCloud Identity is built from. Started by run_identity_engine.sh."""
+import os
+from uuid import uuid4
+
+import pytest
+import requests
+from bs4 import BeautifulSoup
+from django.test import Client
+from plane.db.models import User
+from work_identity import admission, oidc
+
+URL = os.environ.get("WORK_ENGINE_URL")
+pytestmark = [pytest.mark.django_db, pytest.mark.skipif(not URL, reason="needs run_identity_engine.sh")]
+HOME = "/fixture/v1/session/"
+CALLBACK = "https://testserver/fixture/v1/session/callback/"
+EMAIL = "same-person@example.invalid"
+
+
+class Engine:
+    """Two separate Identity Spaces, each with its own account for the same email address."""
+
+    def __init__(self):
+        self.http = requests.Session()
+        self.http.verify = os.environ["WORK_ENGINE_CA"]
+        self.secret, self.password, self.people = uuid4().hex, uuid4().hex, {}
+        token = self.http.post(f"{URL}/realms/master/protocol/openid-connect/token", timeout=30, data={
+            "grant_type": "password", "client_id": "admin-cli", "username": "fixture-admin",
+            "password": os.environ["WORK_ENGINE_PASSWORD"]})
+        token.raise_for_status()
+        self.http.headers["Authorization"] = "Bearer " + token.json()["access_token"]
+        suffix = uuid4().hex[:8]
+        self.spaces = [f"personal-{suffix}", f"restricted-{suffix}"]
+        for space in self.spaces:
+            self.admin("POST", "", json={"realm": space, "enabled": True, "loginWithEmailAllowed": True})
+            # Same record as identity/integrations/oidc/client_registration.py --kind web, then activated.
+            self.admin("POST", f"/{space}/clients", json={
+                "clientId": "work-web", "enabled": True, "publicClient": False, "protocol": "openid-connect",
+                "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "implicitFlowEnabled": False,
+                "serviceAccountsEnabled": False, "fullScopeAllowed": False, "redirectUris": [CALLBACK], "webOrigins": [],
+                "defaultClientScopes": ["basic"], "optionalClientScopes": [], "clientAuthenticatorType": "client-secret",
+                "secret": self.secret,
+                "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "-"}})
+            created = self.admin("POST", f"/{space}/users", json={
+                "username": "person", "email": EMAIL, "emailVerified": True, "firstName": "Same", "lastName": "Person",
+                "enabled": True, "credentials": [{"type": "password", "value": self.password, "temporary": False}]})
+            self.people[space] = created.headers["Location"].rsplit("/", 1)[1]
+
+    def admin(self, method, path, **kwargs):
+        response = self.http.request(method, f"{URL}/admin/realms{path}", timeout=30, **kwargs)
+        response.raise_for_status()
+        return response
+
+    def issuer(self, space):
+        return f"{URL}/realms/{space}"
+
+
+@pytest.fixture(scope="module")
+def engine():
+    engine = Engine()
+    yield engine
+    for space in engine.spaces:
+        engine.admin("DELETE", f"/{space}")
+
+
+@pytest.fixture
+def use(engine, settings):
+    settings.WORK_IDENTITY_FIXTURE_ENABLED = True
+
+    def use(space):
+        settings.WORK_IDENTITY = {"issuer": engine.issuer(space), "client_id": "work-web", "client_secret": engine.secret,
+                                  "redirect_uri": CALLBACK, "ca_bundle": os.environ["WORK_ENGINE_CA"]}
+    yield use
+    oidc._app.cache_clear()
+
+
+class Person:
+    """One browser: a Work cookie jar and an Identity cookie jar."""
+
+    def __init__(self, engine):
+        self.engine, self.work, self.identity = engine, Client(enforce_csrf_checks=True), requests.Session()
+        self.identity.verify = os.environ["WORK_ENGINE_CA"]
+        self.asked_for_password = None
+
+    def state(self):
+        return self.work.get(HOME, secure=True).json()
+
+    def post(self, path, data=None):
+        return self.work.post(HOME + path, data or {}, secure=True, HTTP_X_CSRFTOKEN=self.state()["csrf_token"],
+                              HTTP_REFERER="https://testserver/")
+
+    def authenticate(self, **data):
+        """Go through Identity and return the address it sends the browser back to."""
+        start = self.post("sign-in/", data)
+        assert start.status_code == 303, start.content
+        page = self.identity.get(start["Location"], allow_redirects=False, timeout=30)
+        self.asked_for_password = page.status_code == 200
+        if self.asked_for_password:
+            form = BeautifulSoup(page.text, "html.parser").find("form", id="kc-form-login")
+            page = self.identity.post(form["action"], allow_redirects=False, timeout=30,
+                                      data={"username": EMAIL, "password": self.engine.password})
+        assert page.status_code in (302, 303), page.status_code
+        assert page.headers["Location"].startswith(CALLBACK + "?")
+        return page.headers["Location"].removeprefix("https://testserver")
+
+    def sign_in(self, **data):
+        return self.work.get(self.authenticate(**data), secure=True)
+
+
+def local_account(engine, space):
+    name = uuid4().hex
+    user = User.objects.create(username=name, email=f"{name}@example.invalid")
+    admission.admit(user.pk, engine.issuer(space), engine.people[space])
+    return user
+
+
+def test_sign_in_sign_out_return_and_fresh_sign_in(engine, use):
+    space = engine.spaces[0]
+    use(space)
+    user, person = local_account(engine, space), Person(engine)
+    response = person.sign_in()
+    assert (response.status_code, response["Location"]) == (303, "/"), response.content
+    assert person.asked_for_password and person.state()["signed_in"]
+    assert person.work.session["_auth_user_id"] == str(user.pk)
+    assert person.post("sign-out/").status_code == 204 and not person.state()["signed_in"]
+    # The Identity session is still there, so returning needs no password, but a fresh sign-in does.
+    assert person.sign_in().status_code == 303 and not person.asked_for_password
+    person.post("sign-out/")
+    assert person.sign_in(fresh="1").status_code == 303 and person.asked_for_password
+
+
+def test_same_email_in_another_space_is_a_different_person(engine, use):
+    personal, restricted = engine.spaces
+    owner = local_account(engine, personal)
+    use(restricted)
+    stranger = Person(engine)
+    response = stranger.sign_in()
+    assert (response.status_code, response.json()) == (403, {"error": "not_admitted"})
+    other = local_account(engine, restricted)
+    assert stranger.sign_in().status_code == 303 and stranger.work.session["_auth_user_id"] == str(other.pk) != str(owner.pk)
+    # Pointing Work at the other space ends sessions from this one.
+    use(personal)
+    assert not stranger.state()["signed_in"]
+
+
+def test_real_code_works_once_and_only_in_its_own_browser(engine, use):
+    space = engine.spaces[0]
+    use(space)
+    local_account(engine, space)
+    person, thief = Person(engine), Person(engine)
+    answer = person.authenticate()
+    thief.post("sign-in/")
+    assert thief.work.get(answer, secure=True).status_code == 400 and not thief.state()["signed_in"]
+    assert person.work.get(answer, secure=True).status_code == 303
+    person.post("sign-out/")
+    assert person.work.get(answer, secure=True).status_code == 400 and not person.state()["signed_in"]
+
+
+def test_account_disabled_in_identity_cannot_sign_in_again(engine, use):
+    space = engine.spaces[0]
+    use(space)
+    local_account(engine, space)
+    person = Person(engine)
+    answer = person.authenticate()
+    path = f"/{space}/users/{engine.people[space]}"
+    engine.admin("PUT", path, json={"enabled": False})
+    try:
+        assert person.work.get(answer, secure=True).status_code == 400 and not person.state()["signed_in"]
+    finally:
+        engine.admin("PUT", path, json={"enabled": True})

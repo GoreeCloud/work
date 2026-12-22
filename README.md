@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.4 |
+| Internal revision | rev.5 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-14T15:45:11+00:00 |
+| Last edited | 2026-12-22T09:56:04+00:00 |
 | Location | GoreeCloud/work/README.md |
 | Format | UTF-8 Markdown |
 
@@ -22,8 +22,8 @@ Run the isolated productivity-engine checks: `cd engines/productivity && npm ci 
 
 License: AGPL-3.0-only for GoreeCloud source; imported Tududi files retain MIT notices. See LICENSE and engines/productivity/LICENSE.
 
-## Identity association development
-A first-party, test-only association component is proposed in the separate identity-association draft. See [scope and acceptance](docs/IDENTITY-ASSOCIATION.md). No login, enrollment or production runtime is admitted.
+## Sign in with Identity
+Work can sign people in through GoreeCloud Identity in the test fixture. See [Sign in with Identity](docs/IDENTITY-SIGN-IN.md). No production runtime is admitted.
 
 ## Project-engine candidate
 The Plane-derived backend candidate is now included on the development branch under `engines/project/`. It is test-only: production startup is intentionally blocked. Selected synthetic checks passed (250 Python, 95 JavaScript); no runtime or user-facing integration is qualified.
