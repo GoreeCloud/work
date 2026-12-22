@@ -1,8 +1,63 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+from uuid import uuid4
+
 from django.db import models
+from django.utils import timezone
+
 
 class CaptureReceipt(models.Model):
     # Deliberately no cascading foreign key: an item deletion must not allow replay.
     item_id = models.UUIDField(primary_key=True, editable=False)
-    request_digest = models.CharField(max_length=64, editable=False)
+    # Emptied once the item is gone: a blank digest still blocks replay but holds nothing derived from content.
+    request_digest = models.CharField(max_length=64, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class WorkEvent(models.Model):
+    """Append-only audit fact, written in the same transaction as the item change.
+
+    Holds identifiers, revisions and changed field *names* only, never task content.
+    A database trigger rejects every update except clearing actor_id for erasure.
+    """
+
+    class Kind(models.TextChoices):
+        CAPTURED = "item.captured"
+        EDITED = "item.edited"
+        PROMOTED = "item.promoted"
+
+    event_id = models.UUIDField(default=uuid4, unique=True, editable=False)
+    kind = models.CharField(max_length=32, choices=Kind.choices)
+    actor_id = models.UUIDField(null=True, db_index=True)
+    workspace_id = models.UUIDField()
+    project_id = models.UUIDField()
+    source_project_id = models.UUIDField(null=True)
+    item_id = models.UUIDField()
+    prior_version = models.DateTimeField(null=True)
+    version = models.DateTimeField()
+    changed_fields = models.JSONField(default=list)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["item_id", "id"], name="work_event_item_idx")]
+
+
+class OutboxDelivery(models.Model):
+    """Mutable delivery state for one event; kept apart from the immutable fact."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        LEASED = "leased"
+        DELIVERED = "delivered"
+        DEAD = "dead"
+
+    event = models.OneToOneField(WorkEvent, on_delete=models.CASCADE, primary_key=True, related_name="delivery")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    available_at = models.DateTimeField(default=timezone.now)
+    lease_token = models.UUIDField(null=True)
+    lease_expires_at = models.DateTimeField(null=True)
+    delivered_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "available_at"], name="work_outbox_due_idx")]

@@ -308,7 +308,7 @@ def test_http_capture_read_edit_replay(scope):
     assert updated.json()['id']==item['id']
     assert client.post(url,body,format='json').json()==updated.json()
     assert client.patch(detail,{'expected_version':item['version'],'title':'Stale'},format='json').status_code==409
-    assert client.get(url+'?limit=1').json()=={'items':[updated.json()],'has_more':False}
+    assert client.get(url+'?limit=1').json()=={'items':[updated.json()],'has_more':False,'next_cursor':None}
 
 
 def test_http_rejects_anonymous_and_scope(scope):
