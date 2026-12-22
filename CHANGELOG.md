@@ -4,12 +4,15 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.4 |
+| Internal revision | rev.5 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T08:51:09+00:00 |
+| Last edited | 2026-12-22T09:19:56+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
+
+## Identity association development — unreleased
+- Add explicitly admitted, disabled-by-default issuer/subject account association and synthetic PostgreSQL qualification. No email constraint, existing account workflow, production gate or dependencies changed. Hosted acceptance pending.
 
 ## Unreleased
 - Establish independent Work engineering baseline and active feature, architecture, and provenance records.

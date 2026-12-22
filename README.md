@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.3 |
+| Internal revision | rev.4 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-13T14:29:14+00:00 |
+| Last edited | 2026-12-14T15:45:11+00:00 |
 | Location | GoreeCloud/work/README.md |
 | Format | UTF-8 Markdown |
 
@@ -21,6 +21,9 @@ Plane Community Edition is the selected primary project engine candidate; Tududi
 Run the isolated productivity-engine checks: `cd engines/productivity && npm ci && npm test`. Node 24 recommended. No production credentials or services are needed. No API server, UI, sync, migration or production deployment is implemented by this baseline.
 
 License: AGPL-3.0-only for GoreeCloud source; imported Tududi files retain MIT notices. See LICENSE and engines/productivity/LICENSE.
+
+## Identity association development
+A first-party, test-only association component is proposed in the separate identity-association draft. See [scope and acceptance](docs/IDENTITY-ASSOCIATION.md). No login, enrollment or production runtime is admitted.
 
 ## Project-engine candidate
 The Plane-derived backend candidate is now included on the development branch under `engines/project/`. It is test-only: production startup is intentionally blocked. Selected synthetic checks passed (250 Python, 95 JavaScript); no runtime or user-facing integration is qualified.

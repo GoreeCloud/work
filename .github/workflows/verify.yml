@@ -75,3 +75,9 @@ jobs:
           uv run --no-sync pytest --ds=plane.settings.work_core_fixture -o addopts=--nomigrations -q work_tests/test_work_core.py
           # Real migrations here: the append-only event trigger exists only in a migration.
           uv run --no-sync pytest --ds=plane.settings.work_core_fixture -o addopts= -q work_tests/test_work_transitions.py
+      - name: Verify first-party association migration and synthetic database tests
+        env:
+          WORK_IDENTITY_FIXTURE: '1'
+        run: |
+          uv run --no-sync python manage.py makemigrations work_identity --check --dry-run --settings=plane.settings.work_identity_fixture
+          uv run --no-sync pytest --ds=plane.settings.work_identity_fixture -o addopts= -q work_identity/tests
