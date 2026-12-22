@@ -50,4 +50,5 @@ No tagged release or deployment.
 ## Development checkpoint 9 — unreleased
 - Back up, check and restore the whole Work database with `work_backup`, comparing every table after a restore.
 - End sessions and turn off Identity links after a restore, so an old backup cannot let anyone back in.
-- 10 new cases passed. No release or deployment.
+- Refuse PostgreSQL tools that do not match the server, because their backups may not restore.
+- 15 new cases passed. No release or deployment.

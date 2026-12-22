@@ -20,7 +20,7 @@ python manage.py work_backup verify FOLDER
 python manage.py work_backup restore FOLDER
 ```
 
-They need `pg_dump` and `pg_restore` of the server's major version or newer; use `--pg-bin DIR` if they are not on `PATH`.
+They need `pg_dump` and `pg_restore` of the server's own major version; use `--pg-bin DIR` if they are not on `PATH`. Newer tools are refused: they can write a backup that looks fine and cannot be loaded into this server. Restore into the same major version, then upgrade PostgreSQL separately.
 
 - **create** writes a new folder with one archive of the whole database and a manifest. Work can stay in use: changes made while it runs are left out of both. It never overwrites a folder.
 - **verify** checks that the folder is complete and undamaged. It does not prove a restore works.
@@ -51,6 +51,6 @@ Items created after the backup are lost. A device that repeats such a capture cr
 
 ## Evidence
 
-On isolated PostgreSQL 16, 10 cases passed with the real migrations: a populated database was backed up, restored into a new one and used. They cover items, private inboxes, shared projects, moved and deleted items, capture replay, item numbering, the append-only rule, revoked access, writes during the backup, damaged folders and mismatches.
+On isolated PostgreSQL 16, 15 cases passed with the real migrations: a populated database was backed up, restored into a new one and used. They cover items, private inboxes, shared projects, moved and deleted items, capture replay, item numbering, the append-only rule, revoked access, writes during the backup, damaged folders, mismatches and wrong tool versions.
 
-Not covered: large databases, a different PostgreSQL major version, scheduled backups, and a restore from the encrypted backup system.
+Not covered: large databases, scheduled backups, and a restore from the encrypted backup system.

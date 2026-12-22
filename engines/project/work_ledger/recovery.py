@@ -9,6 +9,7 @@ backup system that keeps the folder.
 import hashlib
 import json
 import os
+import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +39,17 @@ def _tool(name, *args, bin_dir=None, **kwargs):
         # Tool errors can quote row contents, so report only the first line's leading words.
         reason = done.stderr.decode(errors="replace").strip().splitlines()[:1]
         raise RecoveryError(f"{name} failed: {reason[0][:200] if reason else 'no message'}")
+    return done.stdout
+
+
+def _require_matching_tools(server_version, *names, bin_dir=None):
+    """Newer tools can write an archive that this server's own tools cannot load, and the backup still looks fine."""
+    major = server_version // 10000
+    for name in names:
+        text = _tool(name, "--version", bin_dir=bin_dir, stdout=subprocess.PIPE).decode(errors="replace")
+        found = re.search(r"\(PostgreSQL\) (\d+)", text)
+        if not found or int(found[1]) != major:
+            raise RecoveryError(f"{name} must be version {major}, like the server; found {found[1] if found else 'unknown'}")
 
 
 def _digest_file(path):
@@ -85,14 +97,18 @@ def create(folder, *, bin_dir=None):
     partial = folder.with_name(folder.name + ".partial")
     if folder.exists() or partial.exists():
         raise RecoveryError("The backup folder, or an unfinished one, already exists")
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT current_setting('server_version_num')::int")
+        server = cursor.fetchone()[0]
+    _require_matching_tools(server, "pg_dump", "pg_restore", bin_dir=bin_dir)
     old_mask = os.umask(0o077)
     try:
         partial.mkdir()
         # One read-only snapshot shared by the dump and the manifest, so later writes appear in neither.
         with transaction.atomic(durable=True), connection.cursor() as cursor:
             cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            cursor.execute("SELECT pg_export_snapshot(), current_setting('server_version_num')::int")
-            snapshot, server = cursor.fetchone()
+            cursor.execute("SELECT pg_export_snapshot()")
+            snapshot = cursor.fetchone()[0]
             with open(partial / ARCHIVE, "xb") as archive:
                 _tool("pg_dump", "--format=custom", "--no-owner", "--no-privileges", f"--snapshot={snapshot}",
                       bin_dir=bin_dir, stdout=archive)
@@ -116,7 +132,7 @@ def verify(folder, *, bin_dir=None):
     try:
         manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
         intact = manifest["archive_sha256"] == _digest_file(folder / ARCHIVE)
-        known = manifest["format"] == FORMAT and manifest["tables"] and manifest["schema_sha256"]
+        known = manifest["format"] == FORMAT and manifest["tables"] and manifest["schema_sha256"] and manifest["server_version"]
     except (OSError, ValueError, KeyError, TypeError):
         raise RecoveryError("The backup folder is incomplete or unreadable") from None
     if not known:
@@ -137,6 +153,11 @@ def restore(folder, *, keep_links=False, bin_dir=None):
     with connection.cursor() as cursor:
         if _tables(cursor):
             raise RecoveryError("The database is not empty; restore only into a new one")
+        cursor.execute("SELECT current_setting('server_version_num')::int")
+        server = cursor.fetchone()[0]
+    if server // 10000 != manifest["server_version"] // 10000:
+        raise RecoveryError(f"This backup needs PostgreSQL {manifest['server_version'] // 10000}; restore it there, then upgrade")
+    _require_matching_tools(server, "pg_restore", bin_dir=bin_dir)
     connection.close()
     with open(Path(folder) / ARCHIVE, "rb") as archive:
         _tool("pg_restore", "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction",

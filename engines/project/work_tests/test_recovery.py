@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Back up a populated Work database, restore it into a new one, and use it. Synthetic data only.
 
-Set WORK_PG_BIN to a directory with pg_dump and pg_restore when they are not on PATH.
+The tools must be the server's major version. container_pg_tools.sh makes a WORK_PG_BIN directory
+that runs the ones inside the database container.
 """
 import json
 import os
@@ -149,7 +150,7 @@ def test_changes_during_the_backup_are_left_out_consistently(home, tmp_path, new
                 capture(*home.inbox, uuid4(), "Too late")
             finally:
                 connections.close_all()
-        if name == "pg_dump":
+        if name == "pg_dump" and "--version" not in args:
             thread = threading.Thread(target=write)
             thread.start()
             thread.join(timeout=20)
@@ -208,6 +209,36 @@ def test_a_restore_that_does_not_match_is_reported(home, tmp_path, new_database,
     new_database()
     with pytest.raises(recovery.RecoveryError, match="do not use it. Differs: " + ("structure" if change == "structure" else "issues")):
         recovery.restore(folder, bin_dir=BIN)
+
+
+def fake_tools(folder, version):
+    folder.mkdir()
+    for name in ("pg_dump", "pg_restore"):
+        (folder / name).write_text(f'#!/bin/sh\necho "{name} (PostgreSQL) {version}"\n')
+        (folder / name).chmod(0o700)
+    return folder
+
+
+@pytest.mark.parametrize("version", ["15.9", "17.2", "18.4 (Ubuntu 18.4-1)", "nonsense"])
+def test_other_tool_versions_are_refused_before_a_backup_exists(home, tmp_path, version):
+    with pytest.raises(recovery.RecoveryError, match="must be version 16"):
+        recovery.create(tmp_path / "backup", bin_dir=fake_tools(tmp_path / "tools", version))
+    assert [path.name for path in tmp_path.iterdir()] == ["tools"]
+
+
+def test_restore_needs_the_same_server_version_and_tools(home, tmp_path, new_database):
+    folder = tmp_path / "backup"
+    recovery.create(folder, bin_dir=BIN)
+    text = (folder / "manifest.json").read_text()
+    new_database()
+    with pytest.raises(recovery.RecoveryError, match="must be version 16"):
+        recovery.restore(folder, bin_dir=fake_tools(tmp_path / "tools", "18.4"))
+    manifest = {**json.loads(text), "server_version": 150009}
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(recovery.RecoveryError, match="needs PostgreSQL 15"):
+        recovery.restore(folder, bin_dir=BIN)
+    with connection.cursor() as cursor:
+        assert recovery._tables(cursor) == []
 
 
 def test_restore_never_touches_a_database_in_use(home, tmp_path):
