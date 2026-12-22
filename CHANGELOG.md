@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.8 |
+| Internal revision | rev.9 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T12:30:32+00:00 |
+| Last edited | 2026-12-22T18:22:28+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -52,3 +52,8 @@ No tagged release or deployment.
 - End sessions and turn off Identity links after a restore, so an old backup cannot let anyone back in.
 - Refuse PostgreSQL tools that do not match the server, because their backups may not restore.
 - 15 new cases passed. No release or deployment.
+
+## Development checkpoint 10 — unreleased
+- Import the Markdown task records with `work_import`: plan, trial, apply and compare. Tasks keep their numbers and exact text; finished numbers are not reused.
+- Stop on anything unclear instead of guessing, undo the whole import on any failure, and never overwrite an item edited in Work.
+- 27 new fixture cases passed locally, and a trial of the real records matched in a disposable database. No release or deployment.

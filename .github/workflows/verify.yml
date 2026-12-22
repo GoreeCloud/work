@@ -72,7 +72,7 @@ jobs:
         run: |
           uv run --no-sync python manage.py migrate --settings=plane.settings.work_core_fixture --noinput
           uv run --no-sync python manage.py makemigrations work_ledger --check --dry-run --settings=plane.settings.work_core_fixture
-          uv run --no-sync pytest --ds=plane.settings.work_core_fixture -o addopts=--nomigrations -q work_tests/test_work_core.py
+          uv run --no-sync pytest --ds=plane.settings.work_core_fixture -o addopts=--nomigrations -q work_tests/test_work_core.py work_tests/test_task_import.py
           # Real migrations here: the append-only event trigger exists only in a migration.
           uv run --no-sync pytest --ds=plane.settings.work_core_fixture -o addopts= -q work_tests/test_work_transitions.py
       - name: Verify first-party association migration and synthetic database tests
