@@ -5,3 +5,5 @@ __pycache__/
 .env
 coverage/
 .DS_Store
+
+.pytest_cache/
