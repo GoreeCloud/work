@@ -65,7 +65,7 @@ def engine():
 
 @pytest.fixture
 def use(engine, settings):
-    settings.WORK_IDENTITY_FIXTURE_ENABLED = True
+    settings.WORK_IDENTITY_FIXTURE_ENABLED = settings.WORK_ITEM_CORE_FIXTURE_ENABLED = True
 
     def use(space):
         settings.WORK_IDENTITY = {"issuer": engine.issuer(space), "client_id": "work-web", "client_secret": engine.secret,

@@ -13,6 +13,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from .limits import RateLimited, hit
+from .personal import spaces
 from .service import (agenda, capture, read, edit, inbox_page, promote, AudienceConfirmationRequired, CaptureConflict,
                       EditConflict, InboxCursor, PromotionBlocked)
 
@@ -91,6 +93,7 @@ class EditInput(StrictSerializer):
 class PromotionInput(StrictSerializer):
     expected_version = RevisionField()
     target_project_id = serializers.UUIDField()
+    target_workspace_id = serializers.UUIDField(required=False)
     target_state_id = serializers.UUIDField(required=False)
     acknowledge_audience = serializers.BooleanField(required=False)
 
@@ -100,10 +103,18 @@ class FixtureView(APIView):
     permission_classes = (IsAuthenticated,)
     parser_classes = (JSONParser,)
     renderer_classes = (JSONRenderer,)
+    throttle_classes = ()  # Counted below; the imported throttle needs Redis and is not exact.
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        hit("read" if request.method in ("GET", "HEAD", "OPTIONS") else "write", request.user.pk)
 
     def handle_exception(self, exc):
         if isinstance(exc, (CaptureConflict, EditConflict)):
             return Response({'error':'conflict'}, status=status.HTTP_409_CONFLICT)
+        if isinstance(exc, RateLimited):
+            return Response({'error':'rate_limited'}, status=status.HTTP_429_TOO_MANY_REQUESTS,
+                            headers={'Retry-After': str(exc.retry_after)})
         if isinstance(exc, PromotionBlocked):
             return Response({'error':'promotion_blocked', 'blockers':exc.blockers}, status=status.HTTP_409_CONFLICT)
         if isinstance(exc, AudienceConfirmationRequired):
@@ -155,9 +166,15 @@ class ItemPromotion(FixtureView):
         return Response(asdict(promote(request.user, workspace_id, project_id, item_id, **data.validated_data)))
 
 
-class WorkspaceAgenda(FixtureView):
-    def get(self, request, workspace_id):
+class Agenda(FixtureView):
+    def get(self, request, workspace_id=None):
         params = query_values(request, 'timezone', 'days', 'limit')
         return Response(asdict(agenda(request.user, workspace_id, timezone_name=params.get('timezone'),
                                       horizon_days=bounded_int(params.get('days', '7')),
                                       limit=bounded_int(params.get('limit', '50')))))
+
+
+class Spaces(FixtureView):
+    def get(self, request):
+        query_values(request)
+        return Response({'spaces':[asdict(space) for space in spaces(request.user)]})

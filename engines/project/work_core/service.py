@@ -44,15 +44,23 @@ def _uuid(value):
     return value
 
 
-def _account(actor, workspace_id):
+def _person(actor):
     if not getattr(settings, "WORK_ITEM_CORE_FIXTURE_ENABLED", False):
         raise PermissionDenied("Work core fixture is disabled")
     if not isinstance(actor, User) or not actor.is_authenticated or not actor.pk:
         raise PermissionDenied("Authentication required")
-    _uuid(workspace_id)
     # Recheck authoritative user and explicit memberships, never trust a client role.
     if not User.objects.select_for_update().filter(pk=actor.pk, is_active=True, is_bot=False).exists():
         raise PermissionDenied("Active human account required")
+
+
+def _account(actor, workspace_id):
+    from work_ledger.models import PersonalSpace
+    _uuid(workspace_id)
+    _person(actor)
+    # Membership rows cannot open someone else's personal space.
+    if PersonalSpace.objects.filter(workspace_id=workspace_id).exclude(user_id=actor.pk).exists():
+        raise PermissionDenied("Workspace access required")
     if not WorkspaceMember.objects.select_for_update().filter(
         workspace_id=workspace_id, member_id=actor.pk, is_active=True,
         role__in=_ROLES, deleted_at__isnull=True
@@ -277,6 +285,10 @@ def _promotion_blockers(item):
 
 def _audience(project):
     """Active accounts able to reach a project. A public project is open to its whole workspace."""
+    from work_ledger.models import PersonalSpace
+    owner = PersonalSpace.objects.filter(workspace_id=project.workspace_id).values_list("user_id", flat=True).first()
+    if owner is not None:
+        return {owner}
     if project.network == 0:
         members = ProjectMember.objects.filter(project_id=project.pk)
     else:
@@ -286,8 +298,11 @@ def _audience(project):
 
 @transaction.atomic
 def promote(actor, workspace_id, source_project_id, item_id, *, target_project_id, expected_version,
-            target_state_id=None, acknowledge_audience=False):
-    """Move one item to another project in the same workspace, keeping its UUID, creator and history."""
+            target_workspace_id=None, target_state_id=None, acknowledge_audience=False):
+    """Move one item to another project, keeping its UUID, creator and history.
+
+    Another workspace must be named explicitly, for example from a personal inbox to a family project.
+    """
     from work_ledger.models import WorkEvent
     from work_ledger.outbox import record
     _uuid(source_project_id)
@@ -298,7 +313,9 @@ def promote(actor, workspace_id, source_project_id, item_id, *, target_project_i
     if type(acknowledge_audience) is not bool:
         raise ValidationError("Expected a boolean")
     # Fixed lock order, so opposite moves by different people cannot deadlock.
-    projects = {key: _scope(actor, workspace_id, key) for key in sorted((source_project_id, target_project_id))}
+    workspaces = {source_project_id: workspace_id,
+                  target_project_id: workspace_id if target_workspace_id is None else target_workspace_id}
+    projects = {key: _scope(actor, workspaces[key], key) for key in sorted(workspaces)}
     source, target = projects[source_project_id], projects[target_project_id]
     item = _visible(source).select_related("state").select_for_update(of=("self",)).filter(pk=item_id).first()
     if item is None:
@@ -318,7 +335,7 @@ def promote(actor, workspace_id, source_project_id, item_id, *, target_project_i
     if not acknowledge_audience and _audience(target) - _audience(source):
         raise AudienceConfirmationRequired("More people would be able to see this item")
     states = State.objects.select_for_update().filter(
-        project=target, workspace_id=workspace_id, is_triage=False,
+        project=target, workspace_id=target.workspace_id, is_triage=False,
         group__in=(StateGroup.BACKLOG, StateGroup.UNSTARTED, StateGroup.STARTED))
     state = states.filter(default=True).first() if target_state_id is None else states.filter(pk=_uuid(target_state_id)).first()
     if state is None:
@@ -338,7 +355,7 @@ def promote(actor, workspace_id, source_project_id, item_id, *, target_project_i
         raise EditConflict("Unable to advance revision safely")
     IssueSequence.objects.create(issue=item, sequence=item.sequence_id, project=target)
     record(WorkEvent.Kind.PROMOTED, actor_id=actor.pk, item=item, prior_version=expected_version,
-           source_project_id=source.pk, changed_fields=("project", "state"))
+           source=source, changed_fields=("project", "state"))
     return _view(item)
 
 
@@ -351,10 +368,24 @@ class Agenda:
     truncated: tuple[str, ...]
 
 
+def _memberships(actor):
+    """Every project this person can use now, by the same rules _scope applies to one."""
+    from work_ledger.models import PersonalSpace
+    workspaces = WorkspaceMember.objects.filter(
+        member_id=actor.pk, is_active=True, role__in=_ROLES, workspace__deleted_at__isnull=True
+    ).exclude(workspace_id__in=PersonalSpace.objects.exclude(user_id=actor.pk).values("workspace_id"))
+    return ProjectMember.objects.filter(
+        workspace_id__in=workspaces.values("workspace_id"), member_id=actor.pk, is_active=True, role__in=_ROLES,
+        project__archived_at__isnull=True, project__deleted_at__isnull=True)
+
+
 @transaction.atomic
-def agenda(actor, workspace_id, *, timezone_name, horizon_days=7, limit=50):
-    """Open dated items across every project this person belongs to, by their own local date."""
-    _account(actor, workspace_id)
+def agenda(actor, workspace_id=None, *, timezone_name, horizon_days=7, limit=50):
+    """Open dated items by the person's own local date, in one workspace or everywhere they belong."""
+    if workspace_id is None:
+        _person(actor)
+    else:
+        _account(actor, workspace_id)
     if not isinstance(timezone_name, str) or timezone_name not in available_timezones():
         raise ValidationError("Unknown timezone")
     if type(horizon_days) is not int or not 1 <= horizon_days <= 90:
@@ -362,12 +393,12 @@ def agenda(actor, workspace_id, *, timezone_name, horizon_days=7, limit=50):
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ValidationError("Limit must be 1–100")
     today = timezone.now().astimezone(ZoneInfo(timezone_name)).date()
-    projects = ProjectMember.objects.filter(
-        workspace_id=workspace_id, member_id=actor.pk, is_active=True, role__in=_ROLES,
-        project__archived_at__isnull=True, project__deleted_at__isnull=True).values("project_id")
+    memberships = _memberships(actor)
+    if workspace_id is not None:
+        memberships = memberships.filter(workspace_id=workspace_id)
     items = (Issue.issue_objects.filter(
-        workspace_id=workspace_id, project_id__in=projects, state__project_id=F("project_id"),
-        state__workspace_id=workspace_id, state__deleted_at__isnull=True)
+        project_id__in=memberships.values("project_id"), workspace_id=F("project__workspace_id"),
+        state__project_id=F("project_id"), state__workspace_id=F("workspace_id"), state__deleted_at__isnull=True)
         .exclude(state__group__in=(StateGroup.COMPLETED, StateGroup.CANCELLED))
         .select_related("state").order_by("target_date", "created_at", "id"))
     buckets, truncated = {}, []

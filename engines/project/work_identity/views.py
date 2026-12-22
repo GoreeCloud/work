@@ -9,6 +9,8 @@ from django.middleware.csrf import get_token
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_POST
+from work_core.limits import RateLimited, client_address, hit
+from work_core.personal import ensure_personal_space
 
 from . import oidc
 from .association import find_association
@@ -25,12 +27,21 @@ def error(code, status):
     return JsonResponse({"error": code}, status=status)
 
 
-def _enabled(view):
-    def wrapped(request):
-        if not getattr(settings, "WORK_IDENTITY_FIXTURE_ENABLED", False):
-            return error("unavailable", 404)
-        return view(request)
-    return never_cache(wrapped)
+def _enabled(scope):
+    """Fixture gate, then a limit per network address, because nobody is signed in yet."""
+    def decorate(view):
+        def wrapped(request):
+            if not getattr(settings, "WORK_IDENTITY_FIXTURE_ENABLED", False):
+                return error("unavailable", 404)
+            try:
+                hit(scope, client_address(request))
+            except RateLimited as limited:
+                response = error("rate_limited", 429)
+                response["Retry-After"] = str(limited.retry_after)
+                return response
+            return view(request)
+        return never_cache(wrapped)
+    return decorate
 
 
 def _unlogged_query(view):
@@ -46,7 +57,7 @@ def csrf_failure(request, reason=""):
     return error("csrf_failed", 403)
 
 
-@_enabled
+@_enabled("session")
 @require_GET
 def status(request):
     try:
@@ -58,7 +69,7 @@ def status(request):
                          "csrf_token": get_token(request)})
 
 
-@_enabled
+@_enabled("sign_in")
 @require_POST
 @csrf_protect
 def sign_in(request):
@@ -74,7 +85,7 @@ def sign_in(request):
 
 
 @_unlogged_query
-@_enabled
+@_enabled("callback")
 @require_GET
 def callback(request):
     if request.user.is_authenticated:
@@ -91,13 +102,14 @@ def callback(request):
     if link is None:
         # Identity knows this person; Work has not admitted them. No account is created.
         return error("not_admitted", 403)
+    ensure_personal_space(link.user)
     login(request, link.user)  # Issues a new session key and CSRF token.
     request.session[SESSION_KEY] = link.pk
     request.session.set_expiry(SESSION_SECONDS)
     return SeeOther(settings.WORK_IDENTITY_LANDING)
 
 
-@_enabled
+@_enabled("session")
 @require_POST
 @csrf_protect
 def sign_out(request):

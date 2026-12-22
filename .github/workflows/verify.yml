@@ -86,5 +86,5 @@ jobs:
           WORK_CORE_FIXTURE: '1'
         run: |
           . .venv/bin/activate
-          pytest --ds=plane.settings.work_login_fixture -o addopts=--nomigrations -q work_tests/test_identity_sign_in.py
+          pytest --ds=plane.settings.work_login_fixture -o addopts=--nomigrations -q work_tests/test_identity_sign_in.py work_tests/test_personal_spaces.py
           sh work_tests/run_identity_engine.sh
