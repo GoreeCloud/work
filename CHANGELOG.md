@@ -57,3 +57,4 @@ No tagged release or deployment.
 - Import the Markdown task records with `work_import`: plan, trial, apply and compare. Tasks keep their numbers and exact text; finished numbers are not reused.
 - Stop on anything unclear instead of guessing, undo the whole import on any failure, and never overwrite an item edited in Work.
 - 27 new fixture cases passed locally, and a trial of the real records matched in a disposable database. No release or deployment.
+- Update sqlparse to 0.6.1 for CVE-2026-112307. It is that project's last release, so a replacement needs watching.
