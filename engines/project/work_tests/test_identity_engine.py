@@ -14,6 +14,7 @@ URL = os.environ.get("WORK_ENGINE_URL")
 pytestmark = [pytest.mark.django_db, pytest.mark.skipif(not URL, reason="needs run_identity_engine.sh")]
 HOME = "/fixture/v1/session/"
 CALLBACK = "https://testserver/fixture/v1/session/callback/"
+BROWSER_CALLBACK = "https://127.0.0.1:18444/fixture/v1/session/callback/"  # See test_sign_in_browser.py.
 EMAIL = "same-person@example.invalid"
 
 
@@ -24,20 +25,27 @@ class Engine:
         self.http = requests.Session()
         self.http.verify = os.environ["WORK_ENGINE_CA"]
         self.secret, self.password, self.people = uuid4().hex, uuid4().hex, {}
+        self.renew()
+        suffix = uuid4().hex[:8]
+        self.spaces = [f"personal-{suffix}", f"restricted-{suffix}"]
+        self.create()
+
+    def renew(self):
+        """The administrator's token lasts one minute, less than a browser test."""
         token = self.http.post(f"{URL}/realms/master/protocol/openid-connect/token", timeout=30, data={
             "grant_type": "password", "client_id": "admin-cli", "username": "fixture-admin",
             "password": os.environ["WORK_ENGINE_PASSWORD"]})
         token.raise_for_status()
         self.http.headers["Authorization"] = "Bearer " + token.json()["access_token"]
-        suffix = uuid4().hex[:8]
-        self.spaces = [f"personal-{suffix}", f"restricted-{suffix}"]
+
+    def create(self):
         for space in self.spaces:
             self.admin("POST", "", json={"realm": space, "enabled": True, "loginWithEmailAllowed": True})
             # Same record as identity/integrations/oidc/client_registration.py --kind web, then activated.
             self.admin("POST", f"/{space}/clients", json={
                 "clientId": "work-web", "enabled": True, "publicClient": False, "protocol": "openid-connect",
                 "standardFlowEnabled": True, "directAccessGrantsEnabled": False, "implicitFlowEnabled": False,
-                "serviceAccountsEnabled": False, "fullScopeAllowed": False, "redirectUris": [CALLBACK], "webOrigins": [],
+                "serviceAccountsEnabled": False, "fullScopeAllowed": False, "redirectUris": [CALLBACK, BROWSER_CALLBACK], "webOrigins": [],
                 "defaultClientScopes": ["basic"], "optionalClientScopes": [], "clientAuthenticatorType": "client-secret",
                 "secret": self.secret,
                 "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "-"}})
@@ -59,6 +67,7 @@ class Engine:
 def engine():
     engine = Engine()
     yield engine
+    engine.renew()
     for space in engine.spaces:
         engine.admin("DELETE", f"/{space}")
 
@@ -119,7 +128,7 @@ def test_sign_in_sign_out_return_and_fresh_sign_in(engine, use):
     use(space)
     user, person = local_account(engine, space), Person(engine)
     response = person.sign_in()
-    assert (response.status_code, response["Location"]) == (303, "/"), response.content
+    assert (response.status_code, response["Location"]) == (303, "/fixture/v1/sign-in/"), response.content
     assert person.asked_for_password and person.state()["signed_in"]
     assert person.work.session["_auth_user_id"] == str(user.pk)
     assert person.post("sign-out/").status_code == 204 and not person.state()["signed_in"]

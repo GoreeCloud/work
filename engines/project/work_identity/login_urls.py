@@ -5,8 +5,12 @@ from . import views
 
 urlpatterns = [
     path("fixture/v1/session/", views.status),
-    path("fixture/v1/session/sign-in/", views.sign_in),
+    path("fixture/v1/sign-in/", views.page, name="work-sign-in-page"),
+    path("fixture/v1/assets/<str:name>", views.asset, name="work-asset"),
+    path("fixture/v1/work.webmanifest", views.manifest, name="work-manifest"),
+    path("favicon.ico", views.favicon, name="work-favicon"),
+    path("fixture/v1/session/sign-in/", views.sign_in, name="work-sign-in"),
     path("fixture/v1/session/callback/", views.callback),
-    path("fixture/v1/session/sign-out/", views.sign_out),
+    path("fixture/v1/session/sign-out/", views.sign_out, name="work-sign-out"),
     path("", include("work_core.test_urls")),
 ]

@@ -10,6 +10,6 @@ MIDDLEWARE.insert(MIDDLEWARE.index(_AUTH) + 1, "work_identity.sessions.IdentityS
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_FAILURE_VIEW = "work_identity.views.csrf_failure"
-WORK_IDENTITY_LANDING = "/"
+WORK_IDENTITY_LANDING = "/fixture/v1/sign-in/"  # Until Work has screens of its own.
 # No issuer or client is configured here; tests supply synthetic ones.
 WORK_IDENTITY = None

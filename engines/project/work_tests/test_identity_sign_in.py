@@ -147,7 +147,7 @@ def test_sign_in_uses_code_flow_with_pkce_and_opens_a_session(provider):
     assert query["code_challenge_method"] == "S256" and query["redirect_uri"] == CALLBACK and "prompt" not in query
     old_key = browser.client.cookies["session-id"].value
     response = browser.finish(query)
-    assert (response.status_code, response["Location"]) == (303, "/") and "no-store" in response["Cache-Control"]
+    assert (response.status_code, response["Location"]) == (303, "/fixture/v1/sign-in/") and "no-store" in response["Cache-Control"]
     cookie = browser.client.cookies["session-id"]
     assert cookie.value != old_key and cookie["secure"] and cookie["httponly"] and cookie["samesite"] == "Lax"
     assert browser.signed_in

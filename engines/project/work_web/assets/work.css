@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+   Work's own colors, type and layout, on top of GoreeCloud UI. Follows the drawing approved on December 26, 2026. */
+@font-face { font-family:"Work Inter"; src:url("inter.woff2") format("woff2"); font-weight:100 900; font-style:normal; font-display:swap; }
+body.work-entry {
+  --gc-canvas:#FFFFFF; --gc-text:#12202E; --gc-text-soft:#4A5968; --gc-focus-ring:#12304A; --gc-brand:#12304A; --gc-on-brand:#FFFFFF;
+  --work-line:#12304A; --work-problem:#FFF1ED; --work-problem-line:#C93A1C; --work-note:#EAF6FC;
+  --art-sky:#8FD3F4; --art-glow:#A9DFF8; --art-shade:#74BFE4; --art-cover:#12304A; --art-paper:#FFFFFF; --art-ring:#FFFFFF;
+  --art-ink:#12304A; --art-soft:#C9DAE6; --art-faint:#E7F0F6;
+  margin:0; min-block-size:100vh; min-block-size:100dvh; display:flex; flex-direction:column; background:var(--gc-canvas); color:var(--gc-text);
+  font-family:"Work Inter",var(--gc-font-ui); font-size:17px; line-height:26px; overflow-wrap:anywhere;
+}
+@media (prefers-color-scheme:dark) {
+  body.work-entry {
+    --gc-canvas:#0B141C; --gc-text:#F1F6FA; --gc-text-soft:#B4C2CE; --gc-focus-ring:#8FD3F4; --gc-brand:#8FD3F4; --gc-on-brand:#0B1E2D;
+    --work-line:#8FD3F4; --work-problem:#33201C; --work-problem-line:#FF8F75; --work-note:#14293A;
+    --art-sky:#0F2537; --art-glow:#163249; --art-shade:#0A1B29; --art-cover:#8FD3F4; --art-paper:#F3F8FB; --art-ring:#0F2537;
+    --art-soft:#C3D5E1; --art-faint:#E1EBF2;
+  }
+}
+.work-art { display:block; flex:1 1 220px; min-block-size:220px; inline-size:100%; background:var(--art-sky); }
+.f-sky { fill:var(--art-sky); } .f-glow { fill:var(--art-glow); } .f-shade { fill:var(--art-shade); } .f-cover { fill:var(--art-cover); }
+.f-paper { fill:var(--art-paper); } .f-ring { fill:var(--art-ring); } .f-ink { fill:var(--art-ink); } .f-soft { fill:var(--art-soft); }
+.f-faint { fill:var(--art-faint); } .s-cover { stroke:var(--art-cover); } .s-ink { stroke:var(--art-ink); } .s-faint { stroke:var(--art-faint); }
+.work-entry main { display:flex; flex-direction:column; gap:22px; padding:26px 24px 30px; }
+.work-entry main p { margin:0; }
+.work-name { display:flex; align-items:center; gap:14px; font-size:19px; font-weight:700; }
+.work-name img { flex:none; inline-size:52px; block-size:52px; }
+.work-entry h1 { margin:0 0 10px; font-size:34px; line-height:40px; font-weight:700; letter-spacing:-.025em; }
+.work-soft { color:var(--gc-text-soft); }
+.work-small { font-size:15px; line-height:23px; color:var(--gc-text-soft); }
+.work-notice { padding:16px 18px; border:1.5px solid var(--work-problem-line); border-radius:14px; background:var(--work-problem); font-size:16px; line-height:24px; }
+.work-notice--calm { border-color:var(--work-line); background:var(--work-note); }
+.work-actions { display:flex; flex-direction:column; gap:12px; }
+.work-actions form { margin:0; }
+.work-entry .gc-button { inline-size:100%; min-block-size:54px; padding:12px 26px; border:2px solid var(--gc-brand); border-radius:14px; font-size:17px; font-weight:600; white-space:normal; box-shadow:none; }
+.work-entry .gc-button--outline { border-color:var(--work-line); color:var(--gc-text); }
+@media (min-width:760px) {
+  body.work-entry { display:grid; grid-template-columns:57.8% minmax(0,1fr); font-size:19px; line-height:28px; }
+  .work-art { block-size:100%; }
+  .work-entry main { box-sizing:border-box; inline-size:min(448px,100%); align-self:center; justify-self:center; gap:26px; padding:24px; }
+  .work-name { font-size:21px; }
+  .work-name img { inline-size:60px; block-size:60px; }
+  .work-entry h1 { font-size:clamp(34px,3.6vw,46px); line-height:1.13; }
+  .work-actions { align-items:flex-start; }
+  .work-entry .gc-button { inline-size:auto; }
+}
+@media (min-width:760px) and (max-height:480px) {
+  body.work-entry { font-size:16px; line-height:23px; }
+  .work-entry main { gap:12px; padding-block:14px; }
+  .work-name img { inline-size:40px; block-size:40px; }
+  .work-name { font-size:18px; }
+  .work-entry h1 { font-size:28px; margin-block-end:4px; }
+  .work-notice { padding:10px 14px; font-size:15px; line-height:21px; }
+  .work-actions { flex-direction:row; flex-wrap:wrap; }
+  .work-entry .gc-button { min-block-size:46px; padding:8px 18px; font-size:16px; }
+}
