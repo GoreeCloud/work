@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.10 |
+| Internal revision | rev.11 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T19:20:02+00:00 |
+| Last edited | 2026-12-26T10:23:41+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -63,3 +63,10 @@ No tagged release or deployment.
 - Read an item's text at its own route, and edit it with the existing stale-version check. Imported tasks can now be read and updated in Work.
 - Text is exact and stored escaped. Formatted text from elsewhere is readable, and saving over it is refused.
 - 13 new fixture cases passed locally. No release or deployment.
+
+## Development checkpoint 12 — unreleased
+- Add Work's sign-in page with its approved icon, artwork and colors, on the published GoreeCloud UI 1.1.0 styles. No scripts, and nothing loaded from other sites.
+- Add `/favicon.ico`, home-screen icons and a web manifest.
+- Send a person's browser back to that page with a plain explanation when sign-in fails. Programs still get JSON.
+- Test the whole sign-in in a real browser against the real Identity engine.
+- 10 new page cases and 1 browser case passed locally. No release or deployment.

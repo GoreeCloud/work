@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.4 |
+| Internal revision | rev.5 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T09:56:04+00:00 |
+| Last edited | 2026-12-26T10:23:41+00:00 |
 | Location | GoreeCloud/work/IMPORTS.md |
 | Format | UTF-8 Markdown |
 
@@ -24,3 +24,14 @@ Plane v1.5.1 `cefbcbce836f3b7519d09dd147baa125647d9a86`: 797 upstream files, eig
 
 ## Sign-in dependency — December 22, 2026
 Added Authlib 1.9.11 and joserfc 1.8.0 (BSD-3-Clause) to `pyproject.toml` and `uv.lock`; both were already recorded patches and their hashes in `PATCHES.tsv` are updated. pip-audit reported no known vulnerabilities. See [dependency choice](docs/IDENTITY-SIGN-IN.md#dependency-choice).
+
+## GoreeCloud UI — December 22, 2026
+`tokens.css`, `components.css` and `LICENSE` from the published GoreeCloud UI 1.1.0 archive (MIT, source `62ba36999a7adde2636e69a6492d129012029a38`, archive verified against its SHA-256 and SHA-512 files), unmodified in `engines/project/work_web/assets/gc-ui-1.1.0`. Hashes are pinned in `work_web/pages.py`.
+
+## Work icon and Inter — December 26, 2026
+The Work icon, approved by the founder that day, is copied unchanged from GoreeCloud/brand-assets `products/work` into `engines/project/work_web/assets/work`. Its artwork rights are stated there; the software license does not cover it.
+
+Inter (SIL Open Font License 1.1) is the Latin file of `@fontsource-variable/inter` 6.0.0 from npm, unchanged except for its file name, with its license, in `work_web/assets/inter`.
+
+## Browser test driver
+Playwright 1.66.1 (Apache-2.0) and greenlet (MIT) drive the browser test only. They are pinned by hash in `work_tests/browser-requirements.txt`, installed outside Work's own environment, and never shipped.

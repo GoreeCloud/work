@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-gc-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#8FD3F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F2537" media="(prefers-color-scheme: dark)">
+<title>{{ heading }} · GoreeCloud Work</title>
+<link rel="icon" href="{{ favicon }}" sizes="32x32">
+<link rel="icon" href="{{ icon }}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{ touch_icon }}">
+<link rel="manifest" href="{{ manifest }}">
+{% for sheet in sheets %}<link rel="stylesheet" href="{{ sheet }}">
+{% endfor %}</head>
+<body class="gc-app work-entry">
+{% include "art.svg" %}<main>
+<p class="work-name"><img src="{{ icon }}" alt="" width="60" height="60">GoreeCloud Work</p>
+<div>
+<h1>{{ heading }}</h1>
+{% if signed_in %}<p class="work-soft">You’re using Work as <strong>{{ name }}</strong>. Its own screens are still being built, so there is nothing to open yet.</p>
+{% else %}<p class="work-soft">Your entire life and work, organized.</p>
+{% endif %}</div>
+{% if notice %}<p class="work-notice{% if notice.calm %} work-notice--calm{% endif %}" role="{% if notice.calm %}status{% else %}alert{% endif %}">{% if notice.lead %}<strong>{{ notice.lead }}</strong> {% endif %}{{ notice.text }}</p>
+{% endif %}<div class="work-actions">
+{% if signed_in %}<form method="post" action="{{ sign_out }}">{% csrf_token %}<button class="gc-button gc-button--outline" type="submit">Sign out of Work</button></form>
+{% else %}<form method="post" action="{{ sign_in }}">{% csrf_token %}<button class="gc-button" type="submit"{% if not available %} disabled{% endif %}>Sign in with Identity</button></form>
+{% if offer_other %}<form method="post" action="{{ sign_in }}">{% csrf_token %}<input type="hidden" name="fresh" value="1"><button class="gc-button gc-button--outline" type="submit">Use a different account</button></form>
+{% endif %}{% endif %}</div>
+{% if not signed_in %}<p class="work-small">Work never sees your password.</p>
+{% endif %}</main>
+</body>
+</html>
