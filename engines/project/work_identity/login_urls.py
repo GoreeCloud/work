@@ -12,5 +12,6 @@ urlpatterns = [
     path("fixture/v1/session/sign-in/", views.sign_in, name="work-sign-in"),
     path("fixture/v1/session/callback/", views.callback),
     path("fixture/v1/session/sign-out/", views.sign_out, name="work-sign-out"),
+    path("", include("work_web.urls")),
     path("", include("work_core.test_urls")),
 ]

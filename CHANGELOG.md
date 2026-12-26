@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.11 |
+| Internal revision | rev.12 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-26T10:23:41+00:00 |
+| Last edited | 2026-12-26T16:49:27+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -15,6 +15,8 @@
 - Add explicitly admitted, disabled-by-default issuer/subject account association and synthetic PostgreSQL qualification. No email constraint, existing account workflow, production gate or dependencies changed. Hosted acceptance pending.
 
 ## Unreleased
+- Add Work's first own screens: Today, Inbox, Upcoming, Projects, one project and one task, with adding, finishing, changing and moving tasks. Work can be installed as an app and has its own offline page. Fixture only; see docs/SCREENS.md.
+- Add migration `work_ledger.0006`, which marks a shared workspace as Family or Work.
 - Establish independent Work engineering baseline and active feature, architecture, and provenance records.
 - Select narrowly scoped Tududi productivity calculations; retain upstream tests and notices.
 - Select Plane v1.5.1 as candidate; full backend qualification pending.

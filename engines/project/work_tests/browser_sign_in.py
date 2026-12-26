@@ -8,6 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 
 WORK, IDENTITY = "https://127.0.0.1:18444", "https://localhost:18443"
 PAGE = WORK + "/fixture/v1/sign-in/"
+TODAY = WORK + "/fixture/v1/today/"
 ENGINE = os.environ.get("WORK_BROWSER", "chromium")
 SHOTS = os.environ.get("WORK_BROWSER_SHOTS")
 
@@ -60,8 +61,7 @@ class Run:
             expect(self.button("Sign in with Identity")).to_be_focused()
         self.button("Sign in with Identity").press("Enter")
         self.password()
-        self.page.wait_for_url(PAGE)
-        self.heading("You’re signed in")
+        self.arrive()
         expect(self.page.get_by_role("main")).to_contain_text("Sam Example")
         self.shot("signed-in")
         cookie = next(c for c in self.context.cookies(WORK) if c["name"] not in ("csrftoken",))
@@ -73,13 +73,69 @@ class Run:
         self.shot("signed-out")
         # Identity still remembers this browser, so returning needs no password.
         self.button("Sign in with Identity").click()
-        self.page.wait_for_url(PAGE)
-        self.heading("You’re signed in")
+        self.arrive()
         self.button("Sign out of Work").click()
         self.button("Use a different account").click()
         self.password()
+        self.arrive()
+
+    def arrive(self):
+        """Signing in ends on Today; the account page is one press away."""
+        self.page.wait_for_url(TODAY)
+        self.heading("Today")
+        self.page.get_by_role("link", name="Your account").first.click()
         self.page.wait_for_url(PAGE)
         self.heading("You’re signed in")
+
+    def add(self, title):
+        page = self.page
+        page.get_by_role("link", name="Add a task").locator("visible=true").first.click()
+        expect(page.locator("#new-title")).to_be_focused()
+        page.keyboard.type(title)
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("button", name=f"Finish: {title}")).to_be_visible()
+
+    def screens(self):
+        """A day in Work: add two tasks, finish both, open one again, and lose the connection."""
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(PAGE)
+        self.button("Sign in with Identity").click()
+        self.password()
+        page.wait_for_url(TODAY)
+        expect(page.get_by_text("Nothing planned for today")).to_be_visible()
+        self.add("Water the plants")
+        self.add("Buy candles")
+        for done, title in ((1, "Water the plants"), (2, "Buy candles")):
+            page.get_by_role("button", name=f"Finish: {title}").click()
+            expect(page.locator(".bar b")).to_have_text(f"{done} of 2")
+        expect(page.get_by_text("That was everything")).to_be_visible()
+        expect(page.locator(".fly")).to_have_count(0)
+        self.shot("all-done")
+        page.get_by_role("button", name="Open again: Buy candles").click()
+        expect(page.locator(".bar b")).to_have_text("1 of 2")
+        page.get_by_role("link", name="Buy candles").click()
+        page.get_by_label("Priority").locator("visible=true").first.select_option("high")
+        expect(page.locator(".facts")).to_be_visible()
+        page.get_by_role("link", name="Back to the list").click()
+        expect(page.get_by_text("High priority")).to_have_count(1)
+        if ENGINE != "chromium":
+            return  # Only Chromium can trust this run's throwaway certificate, which a service worker needs.
+        page.evaluate("navigator.serviceWorker.ready.then(() => new Promise((done) => setTimeout(done, 500)))")
+        page.reload()
+        assert page.evaluate("navigator.serviceWorker.controller !== null"), "the app does not control its own pages"
+        self.context.unroute_all()  # Requests the app answers itself never leave the browser.
+        self.context.set_offline(True)
+        expect(page.locator("#offline")).to_be_visible()
+        page.get_by_role("button", name="Finish: Buy candles").click()
+        expect(page.get_by_role("button", name="Finish: Buy candles")).to_be_visible()
+        page.goto(TODAY)
+        self.heading("You’re offline")
+        assert "Buy candles" not in page.content(), "a private task was kept on the device"
+        self.shot("offline")
+        self.context.set_offline(False)  # The offline page notices and opens Today again by itself.
+        expect(page.get_by_role("button", name="Finish: Buy candles")).to_be_visible()
+        self.problems = [text for text in self.problems if "ERR_INTERNET_DISCONNECTED" not in text and "ERR_FAILED" not in text]
 
     def layout(self):
         for scheme in ("light", "dark"):

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-gc-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#8FD3F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F2537" media="(prefers-color-scheme: dark)">
+<title>{% if panel %}{{ panel.entry.title }}{% else %}{{ title }}{% endif %} · Work</title>
+<link rel="icon" href="{{ favicon }}" sizes="32x32">
+<link rel="icon" href="{{ icon }}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{ touch_icon }}">
+<link rel="manifest" href="{{ manifest }}">
+{% for sheet in sheets %}<link rel="stylesheet" href="{{ sheet }}">
+{% endfor %}<script src="{{ script }}" defer></script>
+</head>
+<body class="gc-app work-app{% if panel %} has-task{% endif %}" data-kind="{{ kind }}" data-zone="{{ zone }}" data-worker="{{ worker }}" data-scope="{{ scope }}">
+<a class="skip" href="#list">Skip to the list</a>
+<header class="side">
+<p class="side-name"><img src="{{ icon }}" alt="" width="38" height="38">Work</p>
+<nav aria-label="Main">
+<ul class="places">{% for item in nav %}<li class="p-{{ item.key }}"><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.icon }}<span>{{ item.label }}</span>{% if item.count %}<b>{{ item.count }}<span class="sr"> open</span></b>{% endif %}</a></li>{% endfor %}</ul>
+<div class="side-groups">{% for name, rows in groups %}<h2>{{ name }}</h2><ul>{% for item in rows %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.mark }}<span>{{ item.place.name }}</span>{% if item.left %}<b>{{ item.left }}<span class="sr"> open</span></b>{% endif %}</a></li>{% endfor %}</ul>{% endfor %}</div>
+</nav>
+<a class="side-me" href="{{ account }}"><span class="me" aria-hidden="true">{{ initials }}</span><span><span class="sr">Your account: </span>{{ person }}</span></a>
+</header>
+<main id="list" class="list" tabindex="-1">
+<div class="top">
+{% if up %}<a class="back" href="{{ up }}" aria-label="Back to Projects">{{ i.back }}</a>{% endif %}
+<div class="top-line"><div><h1>{{ title_mark }}{{ title }}</h1>{% if sub %}<p>{% if kind == "project" %}{% if alone %}{{ i.lock }}{% else %}{{ i.people }}{% endif %}{% endif %}<span>{{ sub }}{% if kind == "today" and total %}<span class="wide">. {{ finished }} of {{ total }} done</span>{% endif %}</span></p>{% endif %}</div>
+<a class="me phone" href="{{ account }}" aria-label="Your account">{{ initials }}</a><a class="add wide" href="{{ add.url }}" data-add>{{ i.plus }}Add a task</a></div>
+{% if kind == "today" and total %}<div class="bar" role="img" aria-label="{{ finished }} of {{ total }} done today">{% for on in bar %}<i{% if on %} class="on"{% endif %}></i>{% endfor %}<b>{{ finished }} of {{ total }}</b></div>{% endif %}
+{% if days %}<ul class="days">{% for day in days %}<li><a href="{{ day.url }}"{% if day.current %} aria-current="date"{% endif %}><span aria-hidden="true">{{ day.name }}</span><b aria-hidden="true">{{ day.number }}</b><span class="dots" aria-hidden="true">{% for area in day.areas %}<i class="d-{{ area }}"></i>{% endfor %}</span><span class="sr">{{ day.long }}{% if day.said %}, tasks for {{ day.said }}{% endif %}</span></a></li>{% endfor %}</ul>{% endif %}
+{% if kind == "today" and tabs %}<nav class="tabs" aria-label="Show">{% for tab in tabs %}<a class="t-{{ tab.key }}" href="{{ tab.url }}"{% if tab.current %} aria-current="true"{% endif %}>{{ tab.label }}</a>{% endfor %}</nav>{% endif %}
+</div>
+<p class="strip" role="status" id="offline" hidden>{{ i.off }}<span>You’re offline. This list is from <time></time>.</span></p>
+{% if notice %}<p class="note" role="status">{{ notice }}</p>{% endif %}
+{% if quiet %}{% include "quiet.html" %}{% endif %}
+{% for section in sections %}{% if section.rows %}<section{% if section.key %} class="s-{{ section.key }}"{% endif %}>{% if section.name %}<h2{% if section.late %} class="late"{% endif %}>{{ section.name }} <b>{{ section.count }}</b></h2>{% endif %}
+<ul class="rows">{% for row in section.rows %}{% include "row.html" %}{% endfor %}</ul></section>{% endif %}{% endfor %}
+{% for group in project_groups %}<section><h2>{{ group.name }}</h2><ul class="rows">{% for item in group.rows %}<li><a class="proj a-{{ group.area }}" href="{{ item.url }}">{{ item.mark }}<span><span class="proj-name"><b>{{ item.place.name }}</b>{% if item.count.total %}<small>{{ item.count.done }} of {{ item.count.total }} done</small>{% else %}<small>No tasks yet</small>{% endif %}</span>
+{% if item.bar %}<span class="proj-bar" aria-hidden="true">{% for on in item.bar %}<i{% if on %} class="on"{% endif %}></i>{% endfor %}</span>{% endif %}<span class="who">{% if item.alone %}{{ i.lock }}{% else %}{{ i.people }}{% endif %}{{ item.people }}</span></span></a></li>{% endfor %}</ul></section>{% endfor %}
+{% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+{% if more_url %}<p class="hint"><a href="{{ more_url }}">Show more</a></p>{% endif %}{% if more %}<p class="hint">There are more than fit here. The first ones are shown.</p>{% endif %}
+</main>
+{% if panel %}{% include "task.html" %}{% endif %}
+<nav class="dock" aria-label="Main, at the bottom"><ul>{% for item in nav %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.icon }}<span>{{ item.label }}</span></a></li>{% endfor %}</ul><a class="add" href="{{ add.url }}" data-add aria-label="Add a task">{{ i.plus }}</a></nav>
+{% include "add.html" %}
+{% if sheet %}{% include "move.html" %}{% endif %}
+</body>
+</html>
