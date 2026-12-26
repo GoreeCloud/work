@@ -76,6 +76,17 @@ class PersonalSpace(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class SpaceArea(models.Model):
+    """Whether a shared workspace belongs to family or to work. A personal space needs no row: it is always "you"."""
+
+    class Area(models.TextChoices):
+        FAMILY = "family"
+        WORK = "work"
+
+    workspace = models.OneToOneField("db.Workspace", on_delete=models.CASCADE, primary_key=True, related_name="+")
+    area = models.CharField(max_length=6, choices=Area.choices)
+
+
 class RateWindow(models.Model):
     """Request count for one subject in one window. The key is an HMAC, so no address or account is readable."""
 

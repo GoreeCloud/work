@@ -65,4 +65,4 @@ def test_a_person_signs_in_with_a_browser(engine, use, server, settings):  # noq
     user = local_account(engine, space)
     user.display_name = "Sam Example"
     user.save()
-    browse(engine, "layout", "sign-in")
+    browse(engine, "layout", "sign-in", "screens")

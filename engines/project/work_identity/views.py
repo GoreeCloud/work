@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib.auth import login, logout
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.middleware.csrf import get_token
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_GET, require_POST, require_safe
@@ -61,6 +62,8 @@ def _unlogged_query(view):
 
 
 def csrf_failure(request, reason=""):
+    if pages.wanted(request) and request.user.is_authenticated:
+        return SeeOther(reverse("work-today") + "?notice=expired")
     return error(request, "csrf_failed", 403)
 
 

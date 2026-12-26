@@ -69,7 +69,8 @@ def test_styles_and_icons_are_the_published_files():
 
 def test_assets(provider, settings):  # noqa: F811
     person = Person()
-    types = {".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2"}
+    types = {".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2",
+             ".js": "text/javascript; charset=utf-8"}
     for name in pages.FILES:
         response = person.client.get("/fixture/v1/assets/" + name, secure=True)
         assert response.status_code == 200 and response["Content-Type"] == types[Path(name).suffix]
@@ -80,7 +81,7 @@ def test_assets(provider, settings):  # noqa: F811
     response = person.client.get("/favicon.ico", secure=True)
     assert response["Content-Type"] == "image/x-icon" and response.content[:4] == b"\0\0\1\0" and not response.cookies
     manifest = person.client.get("/fixture/v1/work.webmanifest", secure=True).json()
-    assert manifest["name"] == manifest["short_name"] == "Work" and manifest["start_url"] == PAGE
+    assert manifest["name"] == manifest["short_name"] == "Work" and manifest["start_url"] == "/fixture/v1/"
     assert [person.client.get(icon["src"], secure=True).content[:4] for icon in manifest["icons"]] == [b"\x89PNG"] * 2
     for wrong in ("sign_in.html", "tokens.css", "..%2Fpages.py"):
         assert person.client.get("/fixture/v1/assets/" + wrong, secure=True).status_code == 404
@@ -105,10 +106,10 @@ def test_sign_in_and_out_from_the_page(provider):  # noqa: F811
     User.objects.filter(pk=user.pk).update(display_name="<b>Sam</b>")
     person = Person()
     response = answer(person, provider, person.press(person.visit()[1], "Sign in with Identity"))
-    assert (response.status_code, response["Location"]) == (303, PAGE)
+    assert (response.status_code, response["Location"]) == (303, "/fixture/v1/today/")
     response, page = person.visit(notice="not_admitted")
     assert page.h1.get_text() == "You’re signed in" and page.strong.get_text() == "<b>Sam</b>"
-    assert buttons(page) == ["Sign out of Work"] and not page.find(class_="work-notice")
+    assert buttons(page) == ["Sign out of Work"] and page.find("a", string="Open Work")["href"] == "/fixture/v1/today/" and not page.find(class_="work-notice")
     response = person.press(page, "Sign out of Work")
     assert (response.status_code, response["Location"]) == (303, PAGE + "?notice=signed_out")
     _, page = person.visit(response["Location"])

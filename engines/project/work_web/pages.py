@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Work's sign-in page: HTML in GoreeCloud UI with Work's own icon and artwork, no scripts, nothing from other sites."""
+"""Work's sign-in page and the files that all of its pages use. The sign-in page has no scripts; nothing comes from other sites."""
 import hashlib
+import json
 from collections import namedtuple
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import get_token
 from django.template import Context, Engine
@@ -20,14 +22,14 @@ GC_UI = {name: digest for digest, name in (
 ICONS = {"app-icon.svg": "dd4fe1d313715de3b5c5719847966e42298fbe83d1964723674d61332fdfe266", "icon-192.png": "e4b0b51ed9aab5bf20051b27c7a9ebba3db5c7b9b2dda9a0beb2afd08723cb72",
          "icon-512.png": "9a7f5e59b921099e5362a78040b41292ecf17ae8e7f712f52eb349b27751c8d7", "favicon.ico": "c60d827ac4c05d31980b8a6e7a33a741f5df0c4cec5373d108b186ba3c5d07bf"}
 TYPES = {".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
-         ".woff2": "font/woff2"}
+         ".woff2": "font/woff2", ".js": "text/javascript; charset=utf-8"}
 
 
 def _load():
     """Every file under a name that changes with its content, so browsers may keep it for good."""
     files, names = {}, {}
     for path in [*(_HERE / "assets/work" / name for name in ICONS), _HERE / "assets/inter/inter.woff2",
-                 *(_HERE / "assets/gc-ui-1.1.0" / name for name in GC_UI), _HERE / "assets/work.css"]:
+                 *(_HERE / "assets/gc-ui-1.1.0" / name for name in GC_UI), *(_HERE / "assets" / name for name in ("work.css", "screens.css", "work.js"))]:
         content = path.read_bytes()
         if path.name == "work.css":
             content = content.replace(b'"inter.woff2"', f'"{names["inter.woff2"]}"'.encode())
@@ -64,6 +66,21 @@ def asset_url(name):
     return reverse("work-asset", args=[NAMES[name]])
 
 
+def scope():
+    """The part of the site that belongs to the installed app."""
+    return reverse("work-start")
+
+
+def worker():
+    """The service worker, or one that removes itself from every device when WORK_APP_WITHDRAWN is set."""
+    if getattr(settings, "WORK_APP_WITHDRAWN", False):
+        return (_HERE / "assets/withdrawn.js").read_text()
+    kept = [reverse("work-offline"), *(asset_url(name) for name in NAMES if name not in ("favicon.ico", "icon-512.png"))]
+    version = hashlib.sha256("".join([*FILES, *(path.read_text() for path in sorted((_HERE / "templates").glob("*.html")))]).encode()).hexdigest()[:16]
+    values = {"VERSION": version, "OFFLINE": reverse("work-offline"), "KEPT": kept, "NEVER": [reverse("work-sign-in-page"), reverse("work-start") + "session/"]}
+    return f"const WORK = {json.dumps(values)};\n" + (_HERE / "assets/worker.js").read_text()
+
+
 def sign_in_page(request, *, notice="", status=200):
     try:
         issuer = urlsplit(oidc.load_config().issuer)
@@ -80,7 +97,7 @@ def sign_in_page(request, *, notice="", status=200):
         # Only fixed messages: the address can choose one, but can never supply its words.
         "notice": None if signed_in else _NOTICES.get(notice),
         "offer_other": available and notice in ("not_admitted", "signed_out"),
-        "sign_in": reverse("work-sign-in"), "sign_out": reverse("work-sign-out"),
+        "home": reverse("work-today"), "sign_in": reverse("work-sign-in"), "sign_out": reverse("work-sign-out"),
         "sheets": [asset_url(name) for name in (*GC_UI, "work.css")], "icon": asset_url("app-icon.svg"),
         "touch_icon": asset_url("icon-192.png"), "favicon": reverse("work-favicon"), "manifest": reverse("work-manifest"),
         "csrf_token": get_token(request)})), status=status)
@@ -112,8 +129,8 @@ def favicon():
 
 def manifest():
     response = JsonResponse({
-        "name": "Work", "short_name": "Work", "description": "Your entire life and work, organized.", "id": address(),
-        "start_url": address(), "scope": "/", "display": "standalone", "background_color": "#FFFFFF", "theme_color": "#8FD3F4",
+        "name": "Work", "short_name": "Work", "description": "Your entire life and work, organized.", "id": "/",
+        "start_url": reverse("work-start"), "scope": scope(), "display": "standalone", "background_color": "#FFFFFF", "theme_color": "#8FD3F4",
         "icons": [{"src": asset_url(f"icon-{size}.png"), "sizes": f"{size}x{size}", "type": "image/png"} for size in (192, 512)],
     }, content_type="application/manifest+json")
     response["Cache-Control"] = "public, max-age=86400"

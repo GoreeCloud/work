@@ -106,7 +106,7 @@ def _view(issue):
 
 
 @transaction.atomic
-def capture(actor, workspace_id, project_id, capture_token, title, *, priority="none", due_date=None):
+def capture(actor, workspace_id, project_id, capture_token, title, *, priority="none", due_date=None, text=""):
     project = _scope(actor, workspace_id, project_id)
     _uuid(capture_token)
     if not isinstance(title, str) or not title.strip() or len(title.strip()) > 255:
@@ -116,12 +116,13 @@ def capture(actor, workspace_id, project_id, capture_token, title, *, priority="
         raise ValidationError("Invalid priority")
     if due_date is not None and type(due_date) is not date:
         raise ValidationError("Expected a date")
+    checked(text)
     # Stable per-actor, per-project capture identity. Never duplicate an existing row.
     item_id = uuid5(_NAMESPACE, f"{actor.pk}:{workspace_id}:{project_id}:{capture_token}")
     # Store only a request digest and the scoped item UUID; never a duplicate task.
     from work_ledger.models import CaptureReceipt, WorkEvent
     from work_ledger.outbox import record
-    payload = json.dumps([str(item_id), title, priority, due_date.isoformat() if due_date else None],
+    payload = json.dumps([str(item_id), title, priority, due_date.isoformat() if due_date else None, *([text] if text else [])],
                          ensure_ascii=True, separators=(",", ":"))
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     receipt = CaptureReceipt.objects.filter(pk=item_id).first()
@@ -139,6 +140,8 @@ def capture(actor, workspace_id, project_id, capture_token, title, *, priority="
         raise ValidationError("Project needs a default open state")
     issue = Issue(id=item_id, project=project, workspace_id=workspace_id,
                   state=state, name=title, priority=priority, target_date=due_date)
+    if text:
+        issue.description_html = to_body(text)
     issue.save(created_by_id=actor.pk)
     CaptureReceipt.objects.create(item_id=item_id, request_digest=digest)
     record(WorkEvent.Kind.CAPTURED, actor_id=actor.pk, item=issue)
@@ -411,6 +414,13 @@ def _memberships(actor):
         project__archived_at__isnull=True, project__deleted_at__isnull=True)
 
 
+def _across(memberships):
+    """Every live item in these projects, by the same rules _visible applies to one project."""
+    return Issue.issue_objects.filter(
+        project_id__in=memberships.values("project_id"), workspace_id=F("project__workspace_id"),
+        state__project_id=F("project_id"), state__workspace_id=F("workspace_id"), state__deleted_at__isnull=True)
+
+
 @transaction.atomic
 def agenda(actor, workspace_id=None, *, timezone_name, horizon_days=7, limit=50):
     """Open dated items by the person's own local date, in one workspace or everywhere they belong."""
@@ -428,9 +438,7 @@ def agenda(actor, workspace_id=None, *, timezone_name, horizon_days=7, limit=50)
     memberships = _memberships(actor)
     if workspace_id is not None:
         memberships = memberships.filter(workspace_id=workspace_id)
-    items = (Issue.issue_objects.filter(
-        project_id__in=memberships.values("project_id"), workspace_id=F("project__workspace_id"),
-        state__project_id=F("project_id"), state__workspace_id=F("workspace_id"), state__deleted_at__isnull=True)
+    items = (_across(memberships)
         .exclude(state__group__in=(StateGroup.COMPLETED, StateGroup.CANCELLED))
         .select_related("state").order_by("target_date", "created_at", "id"))
     buckets, truncated = {}, []

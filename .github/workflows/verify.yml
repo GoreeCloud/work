@@ -86,7 +86,7 @@ jobs:
           WORK_CORE_FIXTURE: '1'
         run: |
           . .venv/bin/activate
-          pytest --ds=plane.settings.work_login_fixture -o addopts=--nomigrations -q work_tests/test_identity_sign_in.py work_tests/test_personal_spaces.py work_tests/test_sign_in_page.py
+          pytest --ds=plane.settings.work_login_fixture -o addopts=--nomigrations -q work_tests/test_identity_sign_in.py work_tests/test_personal_spaces.py work_tests/test_sign_in_page.py work_tests/test_screens.py
           # A separate environment: the browser driver is never part of Work.
           uv venv -q "$RUNNER_TEMP/browser"
           uv pip install --python "$RUNNER_TEMP/browser/bin/python" --require-hashes -r work_tests/browser-requirements.txt

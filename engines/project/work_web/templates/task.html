@@ -1,0 +1,23 @@
+<article class="task" id="task" aria-labelledby="task-title" data-item="{{ panel.entry.id }}">
+<div class="task-top"><a class="back" href="{{ panel.close }}" aria-label="Back to the list">{{ i.back }}</a><p>{{ panel.entry.place.name }}, {{ panel.entry.code }}</p><a class="close" href="{{ panel.close }}" aria-label="Close this task">{{ i.close }}</a>
+{% if not panel.editing %}<h2 id="task-title">{{ panel.entry.title }}</h2>{% endif %}</div>
+{% if notice %}<p class="note phone" role="status">{{ notice }}</p>{% endif %}
+{% if panel.editing %}<form class="words" method="post" action="{{ panel.act.words }}">{% csrf_token %}<input type="hidden" name="version" value="{{ panel.version }}"><input type="hidden" name="next" value="{{ panel.self }}">
+<h2 id="task-title" class="sr">Change {{ panel.entry.title }}</h2><label>Name<input name="title" value="{{ panel.entry.title }}" maxlength="255" required autocomplete="off"></label>
+<label>Notes<textarea name="text" rows="14">
+{{ panel.text }}</textarea></label><p class="hint">Start a line with “- [ ]” to make it a step.</p>
+<div class="two"><a class="btn quiet-btn" href="{{ panel.self }}">Cancel</a><button class="btn" type="submit">Save</button></div></form>
+{% else %}<form class="facts" method="post" action="{{ panel.act.facts }}">{% csrf_token %}<input type="hidden" name="version" value="{{ panel.version }}"><input type="hidden" name="next" value="{{ panel.self }}">
+<label><span>{{ i.status }}Status</span><select name="state">{% for value, name, on in panel.states %}<option value="{{ value }}"{% if on %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label class="due{% if panel.late %} is-late{% endif %}"><span>{{ i.upcoming }}Due</span><b aria-hidden="true">{{ panel.due }}</b><input type="date" name="due" value="{{ panel.entry.due|date:"Y-m-d" }}"></label>
+<label><span>{{ i.flag }}Priority</span><select name="priority">{% for value, name, on in panel.priorities %}<option value="{{ value }}"{% if on %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<a class="fact" href="{{ panel.move }}"><span>{{ i.projects }}Project</span><b>{{ panel.mark }}{{ panel.entry.place.name }}</b>{{ i.next }}</a>
+<p class="who">{% if panel.alone %}{{ i.lock }}{% else %}{{ i.people }}{% endif %}{{ panel.people }}</p>
+<button class="btn quiet-btn save" type="submit">Save these changes</button></form>
+<section class="notes"><h3>Notes{% if panel.can_edit %}<a href="{{ panel.edit }}">{% if panel.blocks %}Edit{% else %}Add{% endif %}<span class="sr"> the name and notes</span></a>{% endif %}</h3>
+{% if not panel.blocks %}<p class="soft">No notes.</p>{% endif %}{% for block in panel.blocks %}{% if block.kind == "step" %}<form class="step{% if block.done %} done{% endif %}" method="post" action="{{ panel.act.step }}">{% csrf_token %}<input type="hidden" name="version" value="{{ panel.version }}"><input type="hidden" name="next" value="{{ panel.self }}"><input type="hidden" name="number" value="{{ block.number }}"><button type="submit" aria-pressed="{% if block.done %}true{% else %}false{% endif %}">{{ tick }}<span>{{ block.text }}</span></button></form>
+{% elif block.kind == "heading" %}<h4>{{ block.text }}</h4>
+{% elif block.kind == "point" %}<p class="point">{{ block.text }}</p>
+{% else %}<p>{% for line in block.lines %}{{ line }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}{% endfor %}</section>
+<form class="finish{% if not panel.entry.done %} tick{% endif %}" method="post" action="{% if panel.entry.done %}{{ panel.act.reopen }}{% else %}{{ panel.act.finish }}{% endif %}">{% csrf_token %}<input type="hidden" name="version" value="{{ panel.version }}"><input type="hidden" name="next" value="{{ panel.close }}"><button class="btn" type="submit">{% if panel.entry.done %}Open this task again{% else %}Finish this task{% endif %}</button></form>{% endif %}
+</article>

@@ -25,5 +25,8 @@ License: AGPL-3.0-only for GoreeCloud source; imported Tududi files retain MIT n
 ## Sign in with Identity
 Work can sign people in through GoreeCloud Identity in the test fixture. See [Sign in with Identity](docs/IDENTITY-SIGN-IN.md). No production runtime is admitted.
 
+## Screens
+Work has its first own screens in the test fixture. See [Work's own screens](docs/SCREENS.md).
+
 ## Project-engine candidate
 The Plane-derived backend candidate is now included on the development branch under `engines/project/`. It is test-only: production startup is intentionally blocked. Selected synthetic checks passed (250 Python, 95 JavaScript); no runtime or user-facing integration is qualified.
