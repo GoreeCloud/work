@@ -88,8 +88,8 @@ jobs:
           . .venv/bin/activate
           pytest --ds=plane.settings.work_login_fixture -o addopts=--nomigrations -q work_tests/test_identity_sign_in.py work_tests/test_personal_spaces.py work_tests/test_sign_in_page.py
           # A separate environment: the browser driver is never part of Work.
-          python -m venv "$RUNNER_TEMP/browser"
-          "$RUNNER_TEMP/browser/bin/pip" install --require-hashes -r work_tests/browser-requirements.txt
+          uv venv -q "$RUNNER_TEMP/browser"
+          uv pip install --python "$RUNNER_TEMP/browser/bin/python" --require-hashes -r work_tests/browser-requirements.txt
           pip-audit --path "$("$RUNNER_TEMP/browser/bin/python" -c 'import site; print(site.getsitepackages()[0])')" --progress-spinner off
           WORK_BROWSER_PYTHON="$RUNNER_TEMP/browser/bin/python" sh work_tests/run_identity_engine.sh -rs
       - name: Back up a populated Work database, restore it into a new one and use it
