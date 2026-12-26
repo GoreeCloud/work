@@ -376,7 +376,7 @@ def project(request, project_id):
         rows = [row(entry, day, meta="code", base=base) for entry in group]
         sections.append({"name": name, "rows": rows, "count": len(rows), "late": name.casefold() == "blocked"})
     count = core.progress(request.user).get(place.id, core.Progress(0, 0))
-    return show(request, "project", place.name, sub=f"{people(place.others)}. {count.done} of {count.total} done", alone=not place.others, title_mark=MARKS[place.area], preset=place.id, sections=sections,
+    return show(request, "project", place.name, sub=people(place.others) + (f". {count.done} of {count.total} done" if count.total else ""), alone=not place.others, title_mark=MARKS[place.area], preset=place.id, sections=sections,
                 quiet=not entries, up=reverse("work-projects"), more_url=link(request.path, shown=min(shown + 100, 1000)) if more and shown < 1000 else "", more=more and shown >= 1000)
 
 

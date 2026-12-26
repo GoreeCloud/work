@@ -172,6 +172,8 @@ def test_quiet_days(world):
     page = world.reader.open()
     assert "That was everything" in page.main.get_text() and "Tomorrow starts with “Wrap the presents”" in page.main.get_text() and page.select(".tk path")
     assert "Your Inbox is empty" in world.reader.open("inbox/").main.get_text()
+    empty = world.reader.open(f"projects/{world.server.pk}/").main.get_text()
+    assert "No tasks here yet" in empty and "0 of 0" not in empty
 
 
 def test_areas(world):
