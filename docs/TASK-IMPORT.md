@@ -4,13 +4,13 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.2 |
+| Internal revision | rev.3 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T19:20:02+00:00 |
+| Last edited | 2026-12-27T21:11:18+00:00 |
 | Location | GoreeCloud/work/docs/TASK-IMPORT.md |
 | Format | UTF-8 Markdown |
 
-Brings the Markdown files in OpenCloud `Task Projects` into Work. **Those files remain the authority** until Work reaches Candidate and a verified takeover. Importing does not change that, and the command never writes to them.
+Brings the Markdown files in GoreeCloud Drive `Task Projects` into Work. **Those files remain the authority** until Work reaches Candidate and a verified takeover. Importing does not change that, and the command never writes to them.
 
 ## Commands
 
@@ -54,6 +54,8 @@ A missing, contradictory or unknown value is a **problem**, and nothing is impor
 ```
 
 Keep passing the same decisions file on later runs.
+
+Item numbers must be positive and unique within a project. Differently padded IDs such as `DEMO-001` and `DEMO-1` refer to the same item number; the plan reports the collision before database access. Correct the source numbering rather than overriding it with a status or priority decision.
 
 ## Running it again
 
