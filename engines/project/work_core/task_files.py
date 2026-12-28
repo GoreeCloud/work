@@ -217,6 +217,16 @@ def read_folder(folder, decisions=None):
             tasks.append(_task(path, f"{entry.name}/{path.name}", index,
                                decisions.get(_NAME.fullmatch(path.name)[1], {}), problems, notes))
         tasks.sort(key=lambda task: task.number)
+        # Distinct textual IDs can denote the same destination item number.
+        # Report aliases in the read-only plan instead of waiting for a database conflict.
+        numbers = {}
+        for task in tasks:
+            if task.number == 0:
+                problems.append(f"{task.id}: task number must be positive")
+            numbers.setdefault(task.number, set()).add(task.id)
+        for number, ids in sorted(numbers.items()):
+            if len(ids) > 1:
+                problems.append(f"{entry.name}: task number {number} has multiple IDs: {', '.join(sorted(ids))}")
         issued = {found for found in _LAST_ISSUED.findall(index)}
         prefixes = {task.id.rsplit("-", 1)[0] for task in tasks} | {found.rsplit("-", 1)[0] for found in issued}
         if len(issued) != 1 or len(prefixes) != 1:

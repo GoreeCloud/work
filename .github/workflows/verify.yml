@@ -51,6 +51,7 @@ jobs:
       - name: Set synthetic database URL
         run: echo "DATABASE_URL=postgresql://work_fixture:fixture_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/work_fixture" >> "$GITHUB_ENV"
       - run: python verify_import.py
+      - run: python -m unittest work_tests.test_task_file_numbers
       - run: python -m pip install uv==0.12.21 pip-audit==2.10.1
       - run: uv sync --locked --group test --group dev
       - run: pip-audit --path .venv/lib/python3.12/site-packages --progress-spinner off
