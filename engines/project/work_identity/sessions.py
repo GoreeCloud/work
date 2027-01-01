@@ -6,6 +6,7 @@ from .association import admitted
 from .models import IdentityAssociation
 
 SESSION_KEY = "identity_association"
+SID_KEY = "identity_session"
 SESSION_SECONDS = 12 * 60 * 60
 
 

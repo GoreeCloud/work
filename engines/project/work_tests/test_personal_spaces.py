@@ -2,16 +2,21 @@
 """Personal spaces, moves between workspaces, the combined agenda and request limits. Synthetic data only."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone as utc_zone
+from io import StringIO
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connections
 from django.test import Client, RequestFactory
 from django.utils import timezone
 from freezegun import freeze_time
-from plane.db.models import (Issue, Project, ProjectMember, State, User, Workspace, WorkspaceMember)
+from plane.bgtasks.deletion_task import soft_delete_related_objects
+from plane.db.models import (Issue, IssueLabel, IssueSequence, Label, Project, ProjectMember, State, User, Workspace,
+                             WorkspaceMember)
 from rest_framework.test import APIClient
 from work_core import limits
 from work_core.personal import ensure_personal_space, spaces
@@ -86,6 +91,128 @@ def test_deleted_space_is_not_silently_replaced():
     Workspace.objects.filter(pk=space.workspace_id).update(deleted_at=timezone.now())
     assert ensure_personal_space(ana) == space and Workspace.all_objects.count() == 1
     assert spaces(ana) == ()
+
+
+# A way back after a deletion
+
+def delete(thing, when=NOW):
+    """What the engine does: the row itself at once, everything inside it from its background worker."""
+    with freeze_time(when, tick=True):
+        thing.delete()
+        soft_delete_related_objects("db", thing._meta.model_name, thing.pk)
+
+
+def command(action, user, *more, when=NOW + timedelta(minutes=11)):
+    out = StringIO()
+    with freeze_time(when):
+        call_command("work_personal_space", action, "--user", str(user.pk), *more, stdout=out)
+    return dict(line.split("=", 1) for line in out.getvalue().split())
+
+
+def rows(workspace):
+    """Everything in a workspace that a person could notice, without the times the engine keeps changing."""
+    kept = {}
+    for model in (Workspace, WorkspaceMember, Project, ProjectMember, State, Issue, IssueLabel, IssueSequence, Label):
+        where = {"pk" if model is Workspace else "workspace_id": workspace}
+        for row in model._base_manager.filter(**where).values():
+            kept[model.__name__, row.pop("id")] = {name: value for name, value in row.items() if name != "updated_at"}
+    return kept
+
+
+def filled(user):
+    """A space with two items, a label, and one item its owner deleted on purpose."""
+    user, workspace, project = inbox(user)
+    kept, child, unwanted = (capture(user, workspace, project, uuid4(), title) for title in ("Kept", "Child", "Unwanted"))
+    Issue.objects.filter(pk=child.id).update(parent_id=kept.id)
+    label = Label.objects.create(name="Home", project_id=project, workspace_id=workspace)
+    IssueLabel.objects.create(issue_id=kept.id, label=label, project_id=project, workspace_id=workspace)
+    delete(Issue.objects.get(pk=unwanted.id), NOW - timedelta(days=1))
+    return user, workspace, project
+
+
+def test_restoring_brings_back_exactly_what_was_deleted_with_the_space():
+    ana, workspace, project = filled(person("ana"))
+    ben, other, _ = filled(person("ben"))
+    before, neighbour = rows(workspace), rows(other)
+    delete(Workspace.objects.get(pk=workspace))
+    assert spaces(ana) == () and ensure_personal_space(ana).workspace_id == workspace
+    shown = command("status", ana)
+    assert (shown["state"], shown["items"]) == ("deleted", "2")
+    assert shown["gone_for_good_at"].startswith("2027-02-20T18:00")
+    assert command("restore", ana) == {"mode": "dry-run", **shown} and spaces(ana) == ()
+    assert command("restore", ana, "--apply") == {"mode": "apply", "items_restored": "2", "state": "ready"}
+    assert rows(workspace) == before and rows(other) == neighbour
+    assert sorted(item.title for item in inbox_page(ana, workspace, project)[0]) == ["Child", "Kept"]
+    assert [space.personal for space in spaces(ana)] == [True]
+    with pytest.raises(PermissionDenied):
+        inbox_page(ben, workspace, project)
+    # It can be deleted and restored again.
+    delete(Workspace.objects.get(pk=workspace), NOW + timedelta(days=1))
+    command("restore", ana, "--apply", when=NOW + timedelta(days=2))
+    assert rows(workspace) == before
+
+
+@pytest.mark.parametrize("workspace_too", [False, True])
+def test_restoring_an_inbox_that_was_deleted_by_itself(workspace_too):
+    ana, workspace, project = filled(person("ana"))
+    before = rows(workspace)
+    delete(Project.objects.get(pk=project), NOW - timedelta(hours=1))
+    if workspace_too:
+        delete(Workspace.objects.get(pk=workspace))
+    shown = command("status", ana)
+    assert (shown["state"], shown["items"]) == ("deleted" if workspace_too else "inbox_deleted", "2")
+    assert shown["gone_for_good_at"].startswith("2027-02-20T17:00")
+    assert command("restore", ana, "--apply")["items_restored"] == "2" and rows(workspace) == before
+
+
+@pytest.mark.parametrize("only_inbox", [False, True])
+def test_replacing_gives_an_empty_space_and_leaves_the_old_one_deleted(only_inbox):
+    ana, workspace, project = filled(person("ana"))
+    delete(Project.objects.get(pk=project) if only_inbox else Workspace.objects.get(pk=workspace))
+    assert command("replace", ana)["mode"] == "dry-run" and spaces(ana) == ()
+    assert command("replace", ana, "--apply") == {"mode": "apply", "items_left_deleted": "2", "state": "ready"}
+    user, new, new_inbox = inbox(ana)
+    assert (new == workspace) is only_inbox and new_inbox != project and PersonalSpace.objects.count() == 1
+    assert inbox_page(user, new, new_inbox) == ((), None) and len(spaces(ana)) == 1
+    assert capture(user, new, new_inbox, uuid4(), "Fresh start").title == "Fresh start"
+    assert not Issue.objects.filter(project_id=project).exists()
+    with pytest.raises(PermissionDenied):
+        inbox_page(user, workspace, project)
+
+
+def test_nothing_changes_when_restoring_or_replacing_is_not_possible(settings):
+    ana, newcomer = person("ana"), person("newcomer")
+    _, workspace, project = filled(ana)
+    for action in ("restore", "replace"):
+        for user in (newcomer, ana):
+            with pytest.raises(CommandError, match="no personal space" if user is newcomer else "not deleted"):
+                command(action, user, "--apply")
+    assert command("status", newcomer) == {"state": "none"} and command("status", ana) == {"state": "ready"}
+    # The owner's own membership was removed on purpose before: restoring would not help, so it is refused whole.
+    ProjectMember.objects.filter(project_id=project).update(deleted_at=NOW - timedelta(days=2))
+    delete(Workspace.objects.get(pk=workspace))
+    before = rows(workspace)
+    with pytest.raises(CommandError, match="nothing was changed"):
+        command("restore", ana, "--apply")
+    with pytest.raises(CommandError, match="ten minutes"):
+        command("replace", ana, "--apply", when=NOW + timedelta(minutes=9))
+    with pytest.raises(CommandError, match="No such account"):
+        call_command("work_personal_space", "status", "--user", str(uuid4()))
+    User.objects.filter(pk=ana.pk).update(is_active=False)
+    with pytest.raises(CommandError, match="Active human account"):
+        command("replace", ana, "--apply")
+    settings.WORK_ITEM_CORE_FIXTURE_ENABLED = False
+    with pytest.raises(CommandError, match="disabled"):
+        command("status", ana)
+    assert rows(workspace) == before
+
+
+def test_once_the_engine_removed_a_space_for_good_the_next_sign_in_makes_a_new_one():
+    ana, workspace, _ = filled(person("ana"))
+    delete(Workspace.objects.get(pk=workspace))
+    Workspace.all_objects.filter(pk=workspace).delete()  # What the engine's clean-up does after 60 days.
+    assert command("status", ana) == {"state": "none"}
+    assert ensure_personal_space(ana).workspace_id != workspace and len(spaces(ana)) == 1
 
 
 @pytest.mark.parametrize("change", [{"is_active": False}, {"is_bot": True}])

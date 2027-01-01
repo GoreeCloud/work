@@ -8,8 +8,10 @@ from django.conf import settings
 from django.db import connection
 from django.utils.crypto import salted_hmac
 
-# scope: (requests, seconds). Sign-in scopes count per network address, the others per account.
-DEFAULTS = {"session": (240, 60), "sign_in": (20, 600), "callback": (40, 600), "read": (300, 60), "write": (60, 60)}
+# scope: (requests, seconds). Sign-in and sign-out scopes count per network address, identity_keys for all of Work,
+# the others per account.
+DEFAULTS = {"session": (240, 60), "sign_in": (20, 600), "callback": (40, 600),
+            "identity_sign_out": (600, 60), "identity_keys": (6, 60), "read": (300, 60), "write": (60, 60)}
 
 
 class RateLimited(Exception):

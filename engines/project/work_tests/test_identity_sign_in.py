@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Identity sign-in against a synthetic provider. PyJWT signs, so Authlib is not checking its own work."""
+"""Sign-in with Identity, and sign-out started by it, against a synthetic provider. PyJWT signs, so Authlib is not checking its own work."""
 import json
 import logging
 import time
@@ -19,7 +19,7 @@ from django.test import Client
 from django.utils import timezone
 from freezegun import freeze_time
 from plane.db.models import Project, ProjectMember, Session, State, User, Workspace, WorkspaceMember
-from work_identity import oidc
+from work_identity import backchannel, oidc
 from work_identity.models import IdentityAssociation
 
 pytestmark = pytest.mark.django_db
@@ -165,7 +165,8 @@ def test_no_token_or_secret_is_stored_or_logged(provider, caplog):
         failed.finish(failed.start(provider), code="private-code", error="access_denied", error_description="private-text")
     sessions = [session.get_decoded() for session in Session.objects.all()]
     kept = next(data for data in sessions if "_auth_user_id" in data)
-    assert set(kept) == {"_auth_user_id", "_auth_user_backend", "_auth_user_hash", "identity_association", "_session_expiry"}
+    assert set(kept) == {"_auth_user_id", "_auth_user_backend", "_auth_user_hash", "identity_association",
+                         "identity_session", "_session_expiry"}
     text = json.dumps(sessions) + caplog.text
     for secret in ("synthetic-access", "synthetic-secret", "synthetic-code", "private-code", "private-text", "verifier"):
         assert secret not in text
@@ -463,3 +464,167 @@ def test_everything_is_off_without_the_fixture_gate(provider, settings):
     settings.WORK_IDENTITY_FIXTURE_ENABLED = False
     assert browser.get().status_code == browser.finish(query).status_code == 404
     assert browser.post(HOME + "sign-in/", token=token).status_code == 404
+
+
+# Sign-out started from Identity
+
+NOTICE_PATH = HOME + "identity-sign-out/"
+EVENTS = {backchannel.EVENT: {}}
+
+
+def signed_in(provider, subject="subject-one", sid="session-one"):
+    browser = Browser()
+    query = browser.start(provider, subject)
+    if sid is not None:
+        provider.claims["sid"] = sid
+    assert browser.finish(query).status_code == 303 and browser.signed_in
+    return browser
+
+
+def notice_claims(**changes):
+    now = int(time.time())
+    values = {"iss": ISSUER, "aud": "work-web", "iat": now, "exp": now + 120, "jti": str(uuid4()), "sub": "subject-one",
+              "sid": "session-one", "events": EVENTS, **changes}
+    return {name: value for name, value in values.items() if value is not None}
+
+
+def notice(key=KEY, kid="one", typ="logout+jwt", **changes):
+    return jwt.encode(notice_claims(**changes), key, algorithm="RS256", headers={"kid": kid, "typ": typ})
+
+
+def send_notice(value, **extra):
+    """Identity has no Work cookie and no CSRF token."""
+    return Client(enforce_csrf_checks=True).post(NOTICE_PATH, f"logout_token={value}", secure=True,
+                                                 content_type="application/x-www-form-urlencoded", **extra)
+
+
+def test_identity_ends_the_session_that_came_from_it(provider):
+    account()
+    account("subject-two")
+    here, elsewhere, other = signed_in(provider), signed_in(provider, sid="session-two"), signed_in(provider, "subject-two")
+    response = send_notice(notice())
+    assert (response.status_code, response.content) == (200, b"") and "no-store" in response["Cache-Control"]
+    assert not here.signed_in and elsewhere.signed_in and other.signed_in
+    assert here.sign_in(provider).status_code == 303  # Identity decides whether this person may come back.
+
+
+def test_without_a_session_name_every_session_of_that_person_ends(provider):
+    account()
+    account("subject-two")
+    mine, other = [signed_in(provider), signed_in(provider, sid="session-two")], signed_in(provider, "subject-two")
+    assert send_notice(notice(sid=None)).status_code == 200
+    assert not any(browser.signed_in for browser in mine) and other.signed_in
+
+
+def test_a_session_that_does_not_name_its_identity_session_ends_too(provider):
+    account()
+    browser = signed_in(provider, sid=None)
+    assert send_notice(notice()).status_code == 200 and not browser.signed_in
+
+
+def test_repeated_late_and_unknown_notices_change_nothing_else(provider):
+    account()
+    browser, sent = signed_in(provider), notice()
+    assert send_notice(sent).status_code == 200 and not browser.signed_in
+    assert send_notice(sent).status_code == 200
+    assert send_notice(notice(sub="nobody-here")).status_code == 200
+    again = signed_in(provider, sid="session-new")
+    assert send_notice(sent).status_code == 200 and again.signed_in
+
+
+def test_ends_even_when_the_link_was_switched_off(provider):
+    from work_identity.models import IdentityAssociation
+    account()
+    signed_in(provider)
+    IdentityAssociation.objects.update(enabled=False)
+    assert send_notice(notice()).status_code == 200 and not Session.objects.filter(user_id__isnull=False).exists()
+
+
+@pytest.mark.parametrize("change", [
+    {"iss": OTHER_ISSUER}, {"iss": None}, {"aud": "other-client"}, {"aud": ["work-web", "other-client"]}, {"aud": None},
+    {"exp": 1}, {"exp": None}, {"iat": None}, {"iat": 4102444800, "exp": 4102448400}, {"jti": None}, {"sub": None}, {"sub": "has space"},
+    {"sub": "nul\x00"}, {"sub": "x" * 256}, {"sid": 7}, {"nonce": "anything"}, {"events": None}, {"events": {}},
+    {"events": {"http://schemas.openid.net/event/other": {}}}, {"events": {backchannel.EVENT: "yes"}},
+    {"events": [backchannel.EVENT]}, {"typ": "JWT"}, {"typ": "at+jwt"}])
+def test_notices_that_break_the_rules_are_refused(provider, change):
+    account()
+    browser = signed_in(provider)
+    response = send_notice(notice(**change))
+    assert (response.status_code, response.json()) == (400, {"error": "sign_out_failed"}) and browser.signed_in
+
+
+@pytest.mark.parametrize("name", ["none", "wrong_key", "embedded_key", "client_secret_hmac", "public_key_hmac", "rs384",
+                                  "unsigned_json", "altered", "garbage", "missing"])
+def test_forged_notices_are_refused(provider, name):
+    account()
+    browser = signed_in(provider)
+    assert send_notice(forge(name, notice_claims())).status_code == 400 and browser.signed_in
+
+
+def test_an_id_token_cannot_sign_anyone_out(provider):
+    account()
+    browser = signed_in(provider)
+    assert send_notice(provider.identity()["id_token"]).status_code == 400 and browser.signed_in
+
+
+@pytest.mark.parametrize("body,kind", [
+    ("", "application/x-www-form-urlencoded"), ("logout_token=a&logout_token=b", "application/x-www-form-urlencoded"),
+    (json.dumps({"logout_token": "a"}), "application/json")])
+def test_malformed_requests_are_refused_without_asking_identity(provider, body, kind):
+    response = Client().post(NOTICE_PATH, body, content_type=kind, secure=True)
+    assert (response.status_code, response.json()) == (400, {"error": "invalid_input"}) and provider.calls == []
+    assert Client().get(NOTICE_PATH, secure=True).status_code == 405
+
+
+def test_an_oversized_notice_is_refused_without_asking_identity(provider):
+    assert send_notice("a" * (backchannel.MAX_TOKEN + 1)).status_code == 400 and provider.calls == []
+
+
+def test_new_signing_key_is_fetched_but_strangers_cannot_make_work_ask_endlessly(provider):
+    account()
+    browser = signed_in(provider)
+    provider.keys = [jwk(OTHER_KEY, "two")]
+    provider.signing = {"key": OTHER_KEY, "algorithm": "RS256", "headers": {"kid": "two"}}
+    assert send_notice(notice(OTHER_KEY, "two")).status_code == 200 and not browser.signed_in
+    before = len(provider.calls)
+    answers = [send_notice(notice(OTHER_KEY, f"made-up-{number}")).status_code for number in range(12)]
+    assert set(answers) == {400, 429} and len(provider.calls) - before <= 6
+    # Known keys still work while that limit is reached.
+    browser = signed_in(provider)
+    assert send_notice(notice(OTHER_KEY, "two")).status_code == 200 and not browser.signed_in
+
+
+def test_limit_outage_and_gate(provider, settings):
+    account()
+    browser, sent = signed_in(provider), notice()
+    settings.WORK_RATE_LIMITS = {"identity_sign_out": (1, 60)}
+    assert send_notice("a").status_code == 400
+    limited = send_notice(sent, HTTP_ACCEPT="text/html")
+    assert (limited.status_code, limited.json()) == (429, {"error": "rate_limited"}) and int(limited["Retry-After"]) > 0
+    settings.WORK_RATE_LIMITS = {}
+    settings.WORK_IDENTITY = None
+    assert send_notice(sent).status_code == 400
+    settings.WORK_IDENTITY_FIXTURE_ENABLED = False
+    assert send_notice(sent).status_code == 404
+
+
+def test_identity_unreachable_is_reported_as_a_failure(provider, monkeypatch):
+    account()
+
+    def down(self, request, **kwargs):
+        provider.calls.append(request.url)
+        raise requests.ConnectionError("private-address")
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", down)
+    assert send_notice(notice()).status_code == 400
+
+
+def test_notice_is_not_logged(provider, caplog):
+    account()
+    signed_in(provider)
+    good, bad = notice(), notice(nonce="private-nonce")
+    with caplog.at_level(logging.DEBUG):
+        send_notice(good)
+        send_notice(bad)
+    assert "ended 1 Work sessions" in caplog.text
+    for private in (good, bad, "private-nonce", "session-one", "subject-one"):
+        assert private not in caplog.text

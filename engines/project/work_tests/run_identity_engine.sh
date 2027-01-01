@@ -15,6 +15,9 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext su
 chmod 755 "$DIR"; chmod 644 "$DIR/key.pem"  # The container runs as another user; the key lasts one run.
 WORK_ENGINE_PASSWORD=$(openssl rand -hex 24)
 export WORK_ENGINE_PASSWORD
+# The engine posts sign-out notices to the tests, so it needs an address where it can reach them.
+WORK_ENGINE_SEES_TESTS_AT=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+export WORK_ENGINE_SEES_TESTS_AT
 docker run -d --name "$NAME" --memory 1200m -p 127.0.0.1:18443:8443 -v "$DIR:/tls:ro" \
     -e KC_BOOTSTRAP_ADMIN_USERNAME=fixture-admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$WORK_ENGINE_PASSWORD" "$IMAGE" \
     start-dev --hostname=https://localhost:18443 --https-certificate-file=/tls/cert.pem \
