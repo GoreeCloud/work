@@ -10,6 +10,9 @@ WORKDIR /source
 COPY pyproject.toml uv.lock ./
 # Exactly the locked versions, each checked against its recorded hash.
 RUN uv sync --locked --no-default-groups --group production --compile-bytecode
+COPY . /work
+# However the source was checked out: readable by the account that runs Work, and changeable by nobody.
+RUN chmod -R u=rwX,go=rX /work
 
 FROM base
 # The database's own tools, for backups. They must have the same main version as the database.
@@ -17,7 +20,7 @@ RUN apk add --no-cache postgresql16-client tzdata \
  && pip uninstall -y --disable-pip-version-check --root-user-action=ignore pip \
  && rm -rf /usr/local/lib/python3.12/ensurepip /root/.cache
 COPY --from=build /venv /venv
-COPY . /work
+COPY --from=build /work /work
 ENV PATH=/venv/bin:/usr/libexec/postgresql16:/usr/local/bin:/usr/bin:/bin \
     DJANGO_SETTINGS_MODULE=plane.settings.work_trial PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /work

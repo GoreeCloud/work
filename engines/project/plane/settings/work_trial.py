@@ -92,6 +92,7 @@ MIDDLEWARE = [
 
 # The web server in front speaks HTTPS and is the only one that can reach Work.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT, SECURE_HSTS_SECONDS = True, 31536000
 SECURE_REFERRER_POLICY = "same-origin"
 WORK_TRUSTED_PROXIES = _proxies()
 CORS_ALLOWED_ORIGINS, CORS_ALLOW_ALL_ORIGINS, CORS_ALLOW_CREDENTIALS = [], False, False
@@ -110,7 +111,7 @@ CELERY_TASK_ALWAYS_EAGER = True
 EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
 STORAGES = {"default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
             "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}
-REDIS_URL = None
+REDIS_URL, REDIS_SSL = "redis://127.0.0.1:1/0", False  # The engine makes a client when it loads. Nothing listens there.
 
 LOGGING = {
     "version": 1, "disable_existing_loggers": False,

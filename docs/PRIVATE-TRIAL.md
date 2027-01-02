@@ -29,8 +29,8 @@ python3 work.py build
 python3 work.py key        # prints the public half of Work's key, for Identity
 ```
 
-1. **Register Work in Identity** as a website with a key: client `work-web`, callback `https://work.example.org/session/callback/`, and the public key above. Nobody gives Work a secret, and Work never shows its own.
-2. **Start it:** `python3 work.py start`. The first start makes the database.
+1. **Register Work in Identity** as a website with a key: client `work-web`, callback `https://work.example.org/session/callback/`, and the public key above. GoreeCloud Identity has Work in its list of approved apps, as `work`. Nobody gives Work a secret, and Work never shows its own.
+2. **Start it:** `python3 work.py start`. The first start makes the database, which takes a few minutes.
 3. **Let the web server in.** It joins the network `goreecloud-work-trial-ingress` and passes requests to `http://goreecloud-work-trial-web:8000`, with the real address of each visitor in `X-Forwarded-For` and `X-Forwarded-Proto: https`. It must answer only your private network, and keep no log of the addresses that people open: the callback's holds a one-time code and search's holds what was searched for.
 4. **Let a person in.** Identity knows them by an ID, not by their email address:
 
@@ -63,7 +63,7 @@ To update, get the new source, then run `backup`, `build` and `start`. To go bac
 - **It refuses to start half-made.** Missing or readable secrets, an address without HTTPS, or a host name that is not exact stop it, and it says why.
 - **Pages only.** The internal JSON contract and the imported engine's own addresses do not exist here.
 - **No request log.** Work writes only problems.
-- **Exact parts.** The base images are pinned, and every Python package is checked against the locked hash.
+- **Exact parts.** The base images are pinned, and every Python package is checked against the locked hash. Alpine's own packages are the newest of their branch at the time of the build.
 
 ## Known limits
 
@@ -71,3 +71,10 @@ To update, get the new source, then run `backup`, `build` and `start`. To go bac
 - Attached files, email and background jobs are off.
 - One server only. Backups are made when you ask for them, not by themselves.
 
+## Evidence
+
+On January 2, 2027, on a server with Docker 28, with made-up people: first start, sign-in page, letting a person in, backup, rehearsal, restore and complete removal all worked. From the web server's network only the pages answered; the services network was refused; the internet could not be reached; and nothing in the image or its secrets could be changed from inside. In use, both parts together took about 190 MB of memory.
+
+The sign-in with a key passed against the engine that GoreeCloud Identity is built from, with a new proof each time and a refusal for an unknown key. Settings, addresses and the command that lets people in have tests that run on every change.
+
+**Not covered:** a real phone, a slow or broken connection to Identity, more than a few people at once, and moving to another server.

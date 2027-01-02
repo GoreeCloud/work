@@ -52,7 +52,7 @@ services:
     pids_limit: 128
     stop_grace_period: 30s
     healthcheck:
-      test: [CMD, pg_isready, -q, -d, work]
+      test: [CMD, pg_isready, -q, -U, work, -d, work]
       interval: 10s
       timeout: 5s
       retries: 12
