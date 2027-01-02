@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.17 |
+| Internal revision | rev.18 |
 | External version | 0.1.0 |
-| Last edited | 2027-01-02T12:35:22+00:00 |
+| Last edited | 2027-01-02T13:39:46+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -15,6 +15,8 @@
 - Add explicitly admitted, disabled-by-default issuer/subject account association and synthetic PostgreSQL qualification. No email constraint, existing account workflow, production gate or dependencies changed. Hosted acceptance pending.
 
 ## Unreleased
+- Add cycles, modules and saved views to every project, and a cycle and modules to every item. A cycle shows how many items are still open each day and who has what; when it is over, what is open moves to the next one or leaves it. See docs/SCREENS.md.
+- The filter above a list also knows the step, the due date, what is not done, and "Me". A filter can be kept as a view, for everyone in the project or only for oneself.
 - Add a container package and settings for a private trial: no published port, no way to the internet, a database without a network, and backup, rehearsal, restore and removal. See docs/PRIVATE-TRIAL.md. Production settings still refuse to start.
 - Work can sign in to Identity with a key of its own instead of a shared secret.
 - Add `work_identity_admission welcome` and `people`: whoever runs the server makes each account, without a password or an email address.

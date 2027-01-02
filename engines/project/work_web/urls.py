@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from django.urls import path, register_converter
 
-from . import pages, personal, screens
+from . import pages, personal, plans, screens
 
 
 class Action:
@@ -19,6 +19,12 @@ urlpatterns = [
     path("projects/<uuid:project_id>/", screens.project, name="work-project"),
     path("projects/<uuid:project_id>/details/", personal.project_details, name="work-project-details"),
     path("projects/<uuid:project_id>/steps/", personal.project_steps, name="work-steps"),
+    path("projects/<uuid:project_id>/cycles/", plans.cycles, name="work-cycles"),
+    path("projects/<uuid:project_id>/cycles/<uuid:cycle_id>/", plans.cycles, name="work-cycle"),
+    path("projects/<uuid:project_id>/modules/", plans.modules, name="work-modules"),
+    path("projects/<uuid:project_id>/modules/<uuid:module_id>/", plans.modules, name="work-module"),
+    path("projects/<uuid:project_id>/views/", plans.views, name="work-views"),
+    path("projects/<uuid:project_id>/plan/", plans.plan, name="work-plan"),
     path("search/", pages.unlogged_query(screens.search), name="work-search"),
     path("guide/", personal.guide, name="work-guide"),
     path("tips/", personal.tips, name="work-tips"),

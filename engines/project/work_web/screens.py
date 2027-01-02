@@ -23,7 +23,7 @@ from django.utils.safestring import mark_safe
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST, require_safe
-from work_core import details
+from work_core import details, plans
 from work_core import preferences as own
 from work_core import projects as making
 from work_core import screens as core
@@ -34,8 +34,9 @@ from work_core.service import (AudienceConfirmationRequired, CaptureConflict, Ed
 from . import look, pages
 
 _ENGINE = Engine(dirs=[pages._HERE / "templates"])
-SCREENS = ("work-yours", "work-drafts", "work-projects", "work-project", "work-search")
-KEPT = ("as", "who", "label", "priority", "shown", "q", "find")  # What an address may carry back after a form.
+SCREENS = ("work-yours", "work-drafts", "work-projects", "work-project", "work-cycles", "work-cycle", "work-modules", "work-module", "work-views", "work-search")
+FILTER = ("who", "label", "priority", "stage", "due", "open")  # "stage" is the step; "step" is where a new item goes.
+KEPT = ("as", *FILTER, "shown", "q", "find")  # What an address may carry back after a form.
 LONGEST_SEARCH = 100
 VIEWS = ("list", "board")
 VIEW_COOKIE = "work_as"
@@ -47,7 +48,7 @@ NOTICES = {
     "invalid": "That couldn’t be saved. Check it and try again.",
     "no_title": "Say what needs doing first.",
     "no_words": "Write something first.",
-    "stays": "This can’t be moved, because it has comments, labels, parts or links, or it is already done.",
+    "stays": "This can’t be moved, because it has comments, labels, parts or links, is in a cycle or a module, or is already done.",
     "formatted": "This text has formatting that Work can’t change yet.",
     "slow": "That was a lot at once. Wait a minute, then try again.",
     "expired": "This page was open too long, so nothing was saved. Try again.",
@@ -59,6 +60,10 @@ NOTICES = {
     "key_taken": "Another project uses this short name already.",
     "step_taken": "There is a step with this name already.",
     "step_used": "Items are still in this step. Move them first, then remove it.",
+    "overlap": "Another cycle already has some of these days. Nothing was saved.",
+    "cycle_days": "A cycle needs a name, a first day and a last day. Nothing was saved.",
+    "name_used": "There is one with this name already. Nothing was saved.",
+    "no_filter": "Choose at least one thing to look for.",
     "step_needed": "A project needs one step to begin in and one to finish in.",
 }
 TIPS = ({"title": "Something to do?", "text": "Add it here. You choose the project and who does it.", "tone": "coral"},
@@ -82,6 +87,7 @@ _ICON = {
     "out": '<path d="M14 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M11 12h9M17 8.500l3.500 3.500-3.500 3.500"/>', "warn": '<path d="M12 5l8 14H4zM12 10v4M12 16.500h.01"/>', "info": '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>',
     "book": '<path d="M5 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H5zM19 5h-4a2 2 0 0 0-2 2"/><path d="M19 5v12h-4a2 2 0 0 0-2 2"/>', "sliders": '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
     "back": '<path d="M15 5l-7 7 7 7"/>', "next": '<path d="M9 5l7 7-7 7"/>', "close": '<path d="M6 6l12 12M18 6L6 18"/>',
+    "cycle": '<path d="M19 8a8 8 0 1 0 1 5M20 4v5h-5"/>', "view": '<path d="M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.500"/>', "item": '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.500 12l2.500 2.500 4.500-5"/>',
     "flag": '<path d="M6 21V4h11l-2.500 4L17 12H6"/>', "notes": '<path d="M5 6h14M5 11h14M5 16h8"/>', "status": '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
     "people": '<circle cx="9" cy="9" r="3"/><path d="M3.500 19a5.500 5.500 0 0 1 11 0M16 6.500a3 3 0 0 1 0 5.500M17.500 14.500a5.500 5.500 0 0 1 3 4.500"/>',
     "lock": '<rect x="5" y="11" width="14" height="9" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
@@ -175,6 +181,10 @@ def told(change):
         return f"gave this to {new}" if new else f"took this off {old}"
     if change.field == "labels":
         return f"added the label {new}" if new else f"took off the label {old}"
+    if change.field == "cycles":
+        return f"put this in {new}" if new else f"took this out of {old}"
+    if change.field == "modules":
+        return f"added this to the module {new}" if new else f"took this out of the module {old}"
     if change.field == "project":
         return f"moved this here from {old or 'your drafts'}"
     return "changed this"
@@ -335,6 +345,28 @@ def _tip(request, kind, **values):
     return {"number": at, "total": own.TIPS, "last": at == own.TIPS, "action": reverse("work-tips"), **TIPS[at - 1]} if there else None
 
 
+PARTS = (("items", "Items", "item", "work-project"), ("cycles", "Cycles", "cycle", "work-cycles"), ("modules", "Modules", "layers", "work-modules"), ("views", "Views", "view", "work-views"))
+
+
+def parts_of(request, place, current):
+    """What a project is made of, for the tabs on a phone and the places at the side of a computer."""
+    return [{"label": label, "icon": ICONS[icon], "url": reverse(name, args=[place.id]), "current": key == current} for key, label, icon, name in PARTS]
+
+
+def parsed(only):
+    """A filter from an address or a view, ready for the list. Something that is not an ID finds nothing to hold on to and is refused."""
+    found = {("step" if key == "stage" else key): value for key, value in only.items() if value}
+    if found.get("priority") not in (None, *dict(PRIORITIES)) or found.get("due") not in (None, "late", "week", "none") or found.get("open") not in (None, "1"):
+        raise ValidationError("Unknown filter")
+    return {key: value if key in ("priority", "due") or value in ("nobody", "me") and key == "who" else bool(value) if key == "open" else UUID(value) for key, value in found.items()}
+
+
+def filters(can):
+    """The choices above a list, for the filter itself and for a new view."""
+    return [("who", "Person", [("me", "Me"), ("nobody", "Nobody"), *((str(who.id), who.name) for who in can["people"])]), ("stage", "Step", [(str(step.id), step.name) for step in can["steps"]]), ("label", "Label", [(str(label.id), label.name) for label in can["labels"]]),
+            ("priority", "Priority", PRIORITIES), ("due", "Due", [("late", "Late"), ("week", "In the next 7 days"), ("none", "No date")]), ("open", "Done or not", [("1", "Not done")])]
+
+
 def _project(actor, place):
     return _scope(actor, place.workspace_id, place.id)
 
@@ -355,6 +387,8 @@ def _task_panel(request, zone_name, today, kept, known):
     base = link(path, **kept, task="") + ("&" if kept else "?") + "task="
     happened, older = ((), False) if draft else details.happened(user, entry.id)
     links = () if draft else details.links(user, entry.id)
+    in_cycle, in_modules = (None, set()) if draft else plans.planned(user, entry.id)
+    cycles, modules = ((), ()) if draft else (plans.cycles(user, entry.place.id, today), plans.modules(user, entry.place.id))
     kinds = {step.id: step.kind for step in can["steps"]}
     span = " to ".join(near(day, today) for day in (entry.start, entry.due) if day)
     panel = {"entry": entry, "draft": draft, "picture": picture(entry.place), "step": STEPS[entry.step.kind], "version": entry.version.isoformat(), "blocks": note_blocks(text.text), "text": text.text,
@@ -365,6 +399,8 @@ def _task_panel(request, zone_name, today, kept, known):
              "span": span, "only": "" if entry.start and entry.due or not span else "from " if entry.start else "", "late": entry.due is not None and entry.due < today and not entry.done,
              "tags": [tag(label) for label in entry.labels], "labels": [{**tag(label), "on": label.id in on["labels"]} for label in can["labels"]], "sizes": [(size, size == entry.size) for size in can["sizes"]],
              "parts": [row(part, today, base=base) for part in core.parts(user, entry.id)], "parent": core.find(user, entry.parent_id) if entry.parent_id else None, "base": base, "token": uuid4(),
+             "cycles": [(cycle.id, cycle.name, f"{cycle.start:%b} {cycle.start.day} to {cycle.end:%b} {cycle.end.day}", cycle.id == in_cycle) for cycle in cycles if cycle.when != "over" or cycle.id == in_cycle], "cycle": next((cycle.name for cycle in cycles if cycle.id == in_cycle), ""),
+             "modules": [(module.id, module.name, module.id in in_modules) for module in modules], "module": ", ".join(module.name for module in modules if module.id in in_modules),
              "links": [{"link": found, "word": details.LINKS[found.kind], "art": STEPS[kinds.get(found.state_id, "todo")], "open": f"{base}{found.item_id}"} for found in links], "link_kinds": details.LINKS.items(),
              "happened": [{"who": change.who and face(change.who), "when": ago(change.at, today, zone_name), "comment": change.comment, "lines": change.text.splitlines(), "said": "" if change.comment else told(change), "id": change.id, "mine": change.comment and change.who is not None and change.who.id == user.pk} for change in happened],
              "older": older, "act": {name: reverse("work-act", args=[entry.id, name]) for name in ("finish", "reopen", *FIELDS)}}
@@ -379,7 +415,7 @@ def _task_panel(request, zone_name, today, kept, known):
     return panel, sheet
 
 
-def _add_sheet(request, kind, known, kept, preset):
+def _add_sheet(request, kind, known, kept, preset, into=()):
     """The sheet for a new item or a new draft. States, people and labels belong to the chosen project."""
     open_, path = "add" in request.GET, request.path
     places = [place for place in known if not place.inbox]
@@ -390,11 +426,11 @@ def _add_sheet(request, kind, known, kept, preset):
     if not draft:
         can = _choices(request.user, chosen)
         step = request.GET.get("step", "")
-        sheet |= {"picture": picture(chosen), "steps": [(step_.id, step_.name, str(step_.id) == step or not step and step_.default) for step_ in can["steps"]], "people": [(who.id, who.name, who.id == request.user.pk) for who in can["people"]], "labels": can["labels"], "sizes": can["sizes"], "audience": audience(chosen.others)}
+        sheet |= {"picture": picture(chosen), "steps": [(step_.id, step_.name, str(step_.id) == step or not step and step_.default) for step_ in can["steps"]], "people": [(who.id, who.name, who.id == request.user.pk) for who in can["people"]], "labels": can["labels"], "sizes": can["sizes"], "audience": audience(chosen.others), "into": into if chosen.id == preset else ()}
     return sheet
 
 
-def show(request, kind, title, *, sub="", preset=None, status=200, **values):
+def show(request, kind, title, *, sub="", preset=None, status=200, into=(), **values):
     """One frame for every screen: places to go, the list, the open item and the sheet for a new one."""
     zone_name, path, kept = zone(request), request.path, here(request)
     today, known, counts = core.local_date(zone_name), core.places(request.user), core.counts(request.user)
@@ -407,7 +443,7 @@ def show(request, kind, title, *, sub="", preset=None, status=200, **values):
                "notice": NOTICES.get(request.GET.get("notice", "")), "csrf_token": get_token(request), "panel": panel, "sheet": sheet, "home": reverse("work-yours"), "find": reverse("work-search"), "account": reverse("work-settings"), "new_project": reverse("work-new-project"),
                "nav": [{"key": key, "label": label, "url": reverse(f"work-{key}"), "count": counts.get(key), "icon": ICONS[icon], "current": kind == key or (kind, key) in (("project", "projects"), ("drafts", "yours"))}
                        for key, label, icon in (("yours", "Your work", "yours"), ("drafts", "Drafts", "drafts"), ("projects", "Projects", "projects"), ("search", "Search", "find"))],
-               "side_places": places, "me": me, "person": me["name"], "add": _add_sheet(request, kind, known, kept, preset), **values}
+               "side_places": places, "me": me, "person": me["name"], "add": _add_sheet(request, kind, known, kept, preset, into), **values}
     return _secure(HttpResponse(_ENGINE.get_template("screen.html").render(Context(context)), status=status))
 
 
@@ -495,14 +531,12 @@ def projects(request):
 def project(request, project_id):
     shown, asked = number(request.GET.get("shown") or "100", 1000), request.GET.get("as")
     view = asked if asked in VIEWS else request.COOKIES.get(VIEW_COOKIE) if request.COOKIES.get(VIEW_COOKIE) in VIEWS else "list"
-    only = {"who": request.GET.get("who") or None, "label": request.GET.get("label") or None, "priority": request.GET.get("priority") or None}
-    chosen = {**only, "who": only["who"] if only["who"] in (None, "nobody") else UUID(only["who"]), "label": UUID(only["label"]) if only["label"] else None}
-    if only["priority"] not in (None, *(name for name, _ in PRIORITIES)):
-        raise ValidationError("Unknown priority")
-    place, columns = core.project(request.user, project_id, limit=1000 if view == "board" else shown, board=view == "board", **chosen)
+    only = {name: request.GET.get(name) or None for name in FILTER}
+    day = core.local_date(zone(request))
+    place, columns = core.project(request.user, project_id, limit=1000 if view == "board" else shown, board=view == "board", today=day, **parsed(only))
     if place.inbox:
         return SeeOther(reverse("work-drafts"))
-    day, kept = core.local_date(zone(request)), here(request)
+    kept = here(request)
     base, sections = link(request.path, **kept) + ("&" if kept else "?") + "task=", []
     for column in columns:
         rows = [row(entry, day, base=base) for entry in column.entries]
@@ -510,7 +544,7 @@ def project(request, project_id):
     left, can, filtered = sum(section["hidden"] for section in sections), _choices(request.user, place), {key: value for key, value in only.items() if value}
     response = show(request, "project", place.name, preset=place.id, picture=picture(place), sections=sections, board=view == "board", quiet=not any(section["count"] for section in sections) and view == "list", filtered=len(filtered), up=reverse("work-projects"),
                     views=[{"label": label, "icon": ICONS[name], "url": link(request.path, **{"as": name}, **filtered), "current": view == name} for name, label in (("list", "List"), ("board", "Board"))],
-                    filters=[("who", "Person", [("nobody", "Nobody"), *((str(who.id), who.name) for who in can["people"])]), ("label", "Label", [(str(label.id), label.name) for label in can["labels"]]), ("priority", "Priority", PRIORITIES)], only=only, clear=link(request.path, **{"as": asked}), asked=asked or "",
+                    filters=filters(can), only=only, part="items", parts=parts_of(request, place, "items"), keep_view=link(reverse("work-views", args=[place.id]), new=1, **filtered), clear=link(request.path, **{"as": asked}), asked=asked or "",
                     leads=making.leads(request.user, place.id), about=reverse("work-project-details", args=[place.id]), steps_url=reverse("work-steps", args=[place.id]), everything=link(request.path, **{"as": "list"}, **filtered),
                     more_url=link(request.path, **{**kept, "shown": min(shown + 100, 1000)}) if left and view == "list" and shown < 1000 else "", more=bool(left) and view == "list" and shown >= 1000)
     if asked in VIEWS:  # The next project opens the same way, on this device.
@@ -572,7 +606,7 @@ def _day(raw):
 @require_POST
 @csrf_protect
 def add(request):
-    data = _only(request, "token", "title", "project", "for", "state", "person", "due", "priority", "label", "size", "text", "draft")
+    data = _only(request, "token", "title", "project", "for", "state", "person", "due", "priority", "label", "size", "text", "draft", "cycle", "module")
     title, text, draft = data.get("title", ""), data.get("text", "").replace("\r\n", "\n"), data.get("draft") == "1"
     if not title.strip():
         return answer(request, "no_title", add=1)
@@ -583,8 +617,14 @@ def add(request):
             more = {"priority": data.get("priority") or "none", "due_date": _day(data.get("due")), "size": data.get("size", "")}
             if data.get("for") == data.get("project"):  # States, people and labels shown for another project mean nothing here.
                 more |= {"state_id": UUID(data["state"]) if data.get("state") else None, "assignees": [UUID(data["person"])] if data.get("person") else (), "labels": [UUID(data["label"])] if data.get("label") else ()}
-        capture(request.user, place.workspace_id, place.id, UUID(data["token"]), title, text=text, **more)
-    except (StopIteration, KeyError, ValueError, ValidationError, CaptureConflict):
+        with transaction.atomic():  # An item made on the page of a cycle or a module belongs to it from the start.
+            made = capture(request.user, place.workspace_id, place.id, UUID(data["token"]), title, text=text, **more)
+            if not draft and data.get("for") == data.get("project"):
+                if data.get("cycle"):
+                    plans.set_cycle(request.user, made.id, UUID(data["cycle"]))
+                if data.get("module"):
+                    plans.set_modules(request.user, made.id, [UUID(data["module"])])
+    except (StopIteration, KeyError, ValueError, ValidationError, ObjectDoesNotExist, CaptureConflict):
         return answer(request, "invalid", add=1)
     found = resolve(back(data.get("next"))[0])
     seen = draft and found.url_name == "work-drafts" or found.kwargs.get("project_id") == place.id or found.url_name == "work-yours" and more.get("assignees") == [request.user.pk]
@@ -592,8 +632,8 @@ def add(request):
 
 
 FIELDS = {"state": ("version", "state"), "people": ("version",), "priority": ("version", "priority"), "dates": ("version", "start", "due"), "labels": ("version", "fresh"), "size": ("version", "size"), "words": ("version", "title", "text"),
-          "step": ("version", "number"), "move": ("version", "project", "sure"), "part": ("token", "title"), "comment": ("token", "text"), "uncomment": ("comment",), "link": ("kind", "code"), "unlink": ("link",)}
-SEVERAL = {"people": ("person",), "labels": ("label",)}
+          "step": ("version", "number"), "move": ("version", "project", "sure"), "part": ("token", "title"), "comment": ("token", "text"), "uncomment": ("comment",), "link": ("kind", "code"), "unlink": ("link",), "cycle": ("cycle",), "modules": ()}
+SEVERAL = {"people": ("person",), "labels": ("label",), "modules": ("module",)}
 
 
 @screen
@@ -604,7 +644,7 @@ def act(request, item_id, action):
         entry = core.find(request.user, item_id)
         at = (request.user, entry.place.workspace_id, entry.place.id, entry.id)
         data = _only(request, *FIELDS.get(action, ("version",)), several=SEVERAL.get(action, ()))
-        if action in ("part", "comment", "uncomment", "link", "unlink"):
+        if action in ("part", "comment", "uncomment", "link", "unlink", "cycle", "modules"):
             return _attached(request, entry, action, data)
         version = datetime.fromisoformat(data["version"])
         if action in ("finish", "reopen"):
@@ -651,7 +691,7 @@ def act(request, item_id, action):
 
 
 def _attached(request, entry, action, data):
-    """Parts, comments and links leave the item itself as it is, so they need no version."""
+    """Parts, comments, links and plans leave the item itself as it is, so they need no version."""
     if entry.place.inbox:
         raise ValidationError("A draft has only its words")
     if action == "part":
@@ -669,6 +709,10 @@ def _attached(request, entry, action, data):
             details.link(request.user, entry.id, data.get("kind"), data.get("code"))
         except ValidationError:
             return answer(request, "no_link")
+    elif action == "cycle":
+        plans.set_cycle(request.user, entry.id, UUID(data["cycle"]) if data["cycle"] else None)
+    elif action == "modules":
+        plans.set_modules(request.user, entry.id, [UUID(key) for key in data.getlist("module")])
     else:
         details.unlink(request.user, entry.id, UUID(data["link"]))
     return answer(request)

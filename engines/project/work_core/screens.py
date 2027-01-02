@@ -11,7 +11,7 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Value, When
 from django.utils import timezone
-from plane.db.models import Issue, IssueAssignee, IssueLabel, ProjectMember, WorkspaceMember
+from plane.db.models import CycleIssue, Issue, IssueAssignee, IssueLabel, ModuleIssue, ProjectMember, WorkspaceMember
 from plane.db.models.state import StateGroup
 
 from .details import Step, Tag, Who, steps_of
@@ -172,8 +172,9 @@ def drafts(actor, *, limit=PAGE):
     return tuple(Draft(*pair) for pair in zip(_entries(rows[:limit], known), begins)), len(rows) > limit
 
 
-def _only(items, who=None, label=None, priority=None):
+def _only(items, actor=None, today=None, who=None, label=None, priority=None, step=None, due=None, open=False, cycle=None, module=None):
     """The filter above a project. Unknown values simply find nothing."""
+    who = actor.pk if who == "me" else who
     if who == "nobody":
         items = items.exclude(Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"))))
     elif who:
@@ -182,17 +183,40 @@ def _only(items, who=None, label=None, priority=None):
         items = items.filter(Exists(IssueLabel.objects.filter(issue_id=OuterRef("pk"), label_id=label)))
     if priority:
         items = items.filter(priority=priority)
+    if step:
+        items = items.filter(state_id=step)
+    if due or open:
+        items = items.exclude(state__group__in=CLOSED)
+    if due:
+        items = items.filter(**{"late": {"target_date__lt": today}, "week": {"target_date__range": (today, today + timedelta(days=6))}, "none": {"target_date__isnull": True}}[due])
+    if cycle:
+        items = items.filter(Exists(CycleIssue.objects.filter(issue_id=OuterRef("pk"), cycle_id=cycle)))
+    if module:
+        items = items.filter(Exists(ModuleIssue.objects.filter(issue_id=OuterRef("pk"), module_id=module)))
     return items
 
 
 @transaction.atomic
-def project(actor, project_id, *, limit=PAGE, board=False, **only):
-    """One project by its steps: in the list what is closest to done comes first, on the board they stand in order."""
+def count(actor, project_id, filters, today):
+    """How many items each of these filters shows now."""
+    known, items = _chosen(actor)
+    if project_id not in known:
+        raise ObjectDoesNotExist("Project unavailable")
+    return [_only(items.filter(project_id=project_id, parent__isnull=True), actor, today, **only).count() for only in filters]
+
+
+@transaction.atomic
+def project(actor, project_id, *, limit=PAGE, board=False, today=None, **only):
+    """One project by its steps: in the list what is closest to done comes first, on the board they stand in order.
+
+    A cycle or a module shows exactly what was put in it, also when that is part of another item.
+    """
     known, items = _chosen(actor)
     if project_id not in known:
         raise ObjectDoesNotExist("Project unavailable")
     steps = steps_of([project_id])[project_id]
-    items = _only(items.filter(project_id=project_id, parent__isnull=True), **only)
+    items = items.filter(project_id=project_id)
+    items = _only(items if only.get("cycle") or only.get("module") else items.filter(parent__isnull=True), actor, today, **only)
     totals = dict(items.order_by().values_list("state_id").annotate(n=Count("id")))
     if not board:
         steps = (*(step for step in reversed(steps) if step.group not in CLOSED), *(step for step in steps if step.group in CLOSED))
