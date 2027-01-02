@@ -3,11 +3,13 @@
 import json
 import re
 from datetime import timedelta
+from io import StringIO
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
+from bs4 import BeautifulSoup
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.management import CommandError, call_command
 from django.db import OperationalError
@@ -16,7 +18,7 @@ from plane.db.models import DEFAULT_STATES, Issue, Project, ProjectMember, State
 from work_core import screens as core
 from work_core.personal import ensure_personal_space
 from work_core.service import _audience, capture, read, read_text
-from work_ledger.models import SpaceArea
+from work_ledger.models import PersonalArea, Preference, ProblemReport, SpaceArea
 from work_tests.test_identity_sign_in import account, provider  # noqa: F401
 from work_tests.test_sign_in_page import HTML, Person
 from work_web import pages, screens
@@ -70,6 +72,7 @@ def world(provider, settings):  # noqa: F811
     reader = Reader()
     reader.sign_in(provider)
     own = ensure_personal_space(sam)
+    Preference.objects.create(user=sam, guide_ended_at=timezone.now(), tips_on=False)  # The guide and the tips have tests of their own below.
     home, server = shared("Home", "Home repairs", sam, dana, area="family", identifier="HOME"), shared("Lab", "Home server", sam, area="work", identifier="SRV")
     secret = shared("Dana only", "Surprise party", dana, area="family")
     today = core.local_date("America/Chicago")
@@ -148,7 +151,7 @@ def test_today(world):
     Issue.objects.filter(pk=old.id).update(completed_at=timezone.now() - timedelta(days=2))
     page = world.reader.open()
     assert heads(page) == {"Overdue 1": ["Late"], "Today 2": ["First", "Soon"], "Done 1": ["Was yesterday"]}
-    assert page.select_one(".bar")["aria-label"] == "1 of 4 done today" and len(page.select(".bar i")) == 4 and len(page.select(".bar .on")) == 1
+    assert page.select_one(".bar")["aria-label"] == "1 of 4 done today" and len(page.select("main .bar i")) == 4 and len(page.select(".bar .on")) == 1
     assert "Yesterday" in page.main.get_text() and page.select_one("section:has(.tick) .flag") is not None
 
 
@@ -228,6 +231,8 @@ def test_every_link_and_picture_leads_somewhere(world):
         address = todo.pop()
         if address in seen or address.startswith("#"):
             continue
+        if address.startswith("https://github.com/GoreeCloud/"):
+            continue  # The source code and the private security form: the only ways out of Work.
         seen.add(address)
         response = world.reader.client.get(address, secure=True, HTTP_ACCEPT=HTML)
         if response.status_code == 303:
@@ -402,6 +407,259 @@ def test_limits_and_outages_are_explained(world, settings, monkeypatch):
     monkeypatch.setattr(core, "today", down)
     response, page = world.reader.visit(ROOT + "today/")
     assert response.status_code == 503 and page.h1.get_text() == "Work isn’t available right now" and b"10.0.0.9" not in response.content
+
+
+# The setup guide
+
+@pytest.fixture
+def newcomer(world):
+    Preference.objects.all().delete()
+    return world
+
+
+def step(page):
+    return page.find("input", attrs={"name": "step"})["value"]
+
+
+def test_first_visit_opens_the_guide_and_it_goes_on_where_it_stopped(newcomer):
+    reader, guide = newcomer.reader, ROOT + "guide/"
+    for path in ("", "today/"):
+        assert reader.visit(reader.visit(ROOT + path)[0]["Location"])[0]["Location" if not path else "Content-Type"]
+    assert reader.visit(ROOT + "today/")[0]["Location"] == guide
+    page = reader.open(guide)
+    assert page.h1.get_text() == "Welcome to Work, Sam" and step(page) == "1" and "Back" not in page.form.get_text()
+    assert reader.send(page.form, go="next")["Location"] == guide
+    page = reader.open(guide)
+    assert step(page) == "2" and [row.get_text() for row in page.select(".areas b")] == ["Personal", "Home", "Lab"]
+    assert [row.get_text() for row in page.select(".areas b + span")] == ["Always yours. Only you see it.", "With Dana", "Only you"]
+    assert reader.send(page.form, go="back").status_code == 303 and step(reader.open(guide)) == "1"
+    for _ in range(3):
+        reader.send(reader.open(guide).form, go="next")
+    page = reader.open(guide)
+    assert step(page) == "4" and "Skip" not in page.form.get_text() and "Only Work’s own files are kept" in page.get_text()
+    assert reader.send(page.form, go="next")["Location"] == ROOT + "today/"
+    assert reader.open("today/").h1.get_text() == "Today"
+
+
+def test_guide_can_be_skipped_and_opened_again(newcomer):
+    reader = newcomer.reader
+    reader.send(reader.open("guide/").form, go="next")
+    assert reader.send(reader.open("guide/").form, go="skip")["Location"] == ROOT + "today/" and reader.open("today/")
+    form = next(form for form in reader.open("settings/guide/").select("#task form") if "Open the setup guide again" in form.get_text())
+    assert reader.send(form)["Location"] == ROOT + "guide/" and step(reader.open("guide/")) == "1"
+    assert reader.open("today/").h1.get_text() == "Today"  # Opening it again never locks anyone out of Work.
+
+
+def test_first_things_land_in_the_inbox_once_and_are_never_lost(newcomer):
+    reader = newcomer.reader
+    own_step(newcomer, 3)
+    form = reader.open("guide/").form
+    assert reader.send(form, thing1=" Call the dentist ", thing2="", thing3="<b>Cake</b>", go="next").status_code == 303
+    reader.send(form, thing1=" Call the dentist ", thing2="", thing3="<b>Cake</b>", go="next")
+    own_step(newcomer, 3)
+    reader.send(reader.open("guide/").form, thing1="Typed before going back", go="back")
+    page = reader.open("inbox/")
+    assert sorted(titles(page)) == ["<b>Cake</b>", "Call the dentist", "Typed before going back"] and not page.select("main .row-title b")
+    own_step(newcomer, 3)
+    response = reader.send(reader.open("guide/").form, thing1="x" * 256, go="next")
+    assert response["Location"] == ROOT + "guide/?notice=invalid" and "couldn’t be saved" in reader.open(response["Location"]).get_text()
+
+
+def own_step(world, number):
+    Preference.objects.update_or_create(user=world.sam, defaults={"guide_step": number})
+
+
+def test_sorting_spaces_is_personal_and_gives_no_access(newcomer):
+    reader, home, secret = newcomer.reader, newcomer.home.workspace_id, newcomer.secret.workspace_id
+    reader.open("guide/")
+    own_step(newcomer, 2)
+    form = reader.open("guide/").form
+    fields = {"step": "2", "go": "next", "csrfmiddlewaretoken": form.input["value"]}
+
+    def post(**changes):
+        return reader.client.post(form["action"], {**fields, **changes}, secure=True, HTTP_ACCEPT=HTML, HTTP_REFERER="https://testserver" + ROOT)
+    before = {area.workspace_id: area.area for area in SpaceArea.objects.all()}
+    assert post(**{f"area_{home}": "work", f"area_{newcomer.server.workspace_id}": "family"})["Location"] == ROOT + "guide/"
+    assert {place.name: place.area for place in core.places(newcomer.sam)} == {"Inbox": "you", "Home repairs": "work", "Home server": "family"}
+    assert {place.name: place.area for place in core.places(newcomer.dana)} == {"Home repairs": "family", "Surprise party": "family"}
+    assert {area.workspace_id: area.area for area in SpaceArea.objects.all()} == before
+    for bad in ({f"area_{secret}": "work"}, {f"area_{newcomer.own.workspace_id}": "work"}, {f"area_{home}": "you"}, {"area_x": "work"}):
+        own_step(newcomer, 2)
+        assert post(**bad)["Location"] == ROOT + "guide/?notice=invalid", bad
+    assert PersonalArea.objects.count() == 2
+    for bad in ({"step": "9"}, {"go": "elsewhere"}, {"extra": "1"}):
+        assert post(**bad).status_code == 404
+
+
+# Tips
+
+def test_tips_come_one_at_a_time_and_only_when_their_control_is_there(world):
+    reader = world.reader
+    Preference.objects.update(tips_on=True)
+
+    def tip():
+        found = reader.open("today/").select_one("#tip")
+        return found and (found["data-tip"], found.h2.get_text())
+    assert tip() == ("1", "Think of something?")
+    form = reader.open("today/").select_one("#tip form")
+    assert not reader.open("inbox/").select("#tip") and not reader.open("today/", add=1).select("#tip") and not reader.open("today/", task=world.task("Later").id).select("#tip")
+    assert reader.send(form, go="next").status_code == 303 and tip() is None  # Nothing to tick yet, so the second tip waits.
+    world.task("Water the plants", days=0)
+    assert tip() == ("2", "Done? Tick it.")
+    reader.send(reader.open("today/").select_one("#tip form"), go="next")
+    reader.send(form, go="next")  # An older page cannot bring a tip back.
+    page = reader.open("today/")
+    assert tip()[0] == "3" and [button.get_text() for button in page.select("#tip button")] == ["Done"]
+    reader.send(page.select_one("#tip form"), go="next")
+    assert tip() is None
+    again = next(form for form in reader.open("settings/guide/").select("#task form") if "Show the tips again" in form.get_text())
+    assert reader.send(again)["Location"] == ROOT + "today/" and tip()[0] == "1"
+    reader.send(reader.open("today/").select_one("#tip form"), go="off")
+    assert tip() is None and not Preference.objects.get(user=world.sam).tips_on
+
+
+# Search
+
+def test_search_finds_names_and_notes_of_visible_tasks_only(world, caplog):
+    world.task("Paint the garden door", world.home, 2)
+    world.task("Return the brushes", text="Bring all of them back to the shop, and take the receipt for the white paint & the <old> ones.")
+    world.task("Paint for the surprise", world.secret, 0, person=world.dana)
+    done = world.task("Choose a PAINT color", world.home)
+    core.finish(world.sam, world.home.workspace_id, world.home.pk, done.id, expected_version=done.version)
+    with caplog.at_level("INFO"):
+        page = world.reader.open("search/", q="paint")
+    assert heads(page) == {"Open 2": ["Paint the garden door", "Return the brushes"], "Done 1": ["Choose a PAINT color"]}
+    assert "surprise" not in page.get_text() and "q=paint" not in caplog.text
+    assert [hit.get_text() for hit in page.select("mark")] == ["Paint", "paint", "PAINT"]
+    assert page.select_one(".row-notes").get_text() == "…take the receipt for the white paint & the <old> ones."
+    for words, found in (("white door", []), ("brushes RECEIPT", ["Return the brushes"]), ("<old>", ["Return the brushes"]), ("paint &", ["Return the brushes"]), ("%", []), ("_", []), ("\\", [])):
+        assert titles(world.reader.open("search/", q=words)) == found, words
+    form = world.reader.open("today/", task=world.task("Notes that change", text="old words").id, edit=1).select_one("form.words")
+    world.reader.send(form, text="new & better words")
+    assert titles(world.reader.open("search/", q="better &")) == ["Notes that change"] and titles(world.reader.open("search/", q="old words")) == []
+    assert titles(world.reader.open("search/", q="paint", task=done.id)) and world.reader.visit(ROOT + "search/", find="everything")[0].status_code == 404
+    assert len(world.reader.open("search/", q="a" * 500).find("input", attrs={"name": "q"})["value"]) == 100
+
+
+def test_search_lists_and_adding_what_was_not_found(world):
+    plain = world.task("No day yet")
+    world.task("Shared", world.home, 1)
+    old, new = world.task("Finished long ago"), world.task("Finished today")
+    for item in (old, new):
+        core.finish(world.sam, world.own.workspace_id, world.inbox.pk, item.id, expected_version=item.version)
+    Issue.objects.filter(pk=old.id).update(completed_at=timezone.now() - timedelta(days=8))
+    page = world.reader.open("search/")
+    assert page.h2.get_text() == "You" or [link.span.get_text() for link in page.select("main .picks a")] == ["Finished this week", "Without a day", "Shared with others"]
+    assert [titles(world.reader.open(link["href"])) for link in page.select("main .picks a")] == [["Finished today"], ["No day yet"], ["Shared"]]
+    page = world.reader.open("search/", q="Buy <candles>")
+    assert page.select_one(".quiet h2").get_text() == "Nothing found" and "“Buy <candles>”" in page.get_text()
+    page = world.reader.open(page.select_one(".quiet a")["href"])
+    assert page.find(id="new-title")["value"] == "Buy <candles>" and page.dialog.has_attr("open")
+    assert "to_inbox" == notice(world.reader.send(page.dialog.form)) and "Buy <candles>" in titles(world.reader.open("inbox/"))
+    assert plain
+
+
+def test_marked_pieces_keep_the_text_exactly():
+    for text, words in (("Straße und STRASSE", ("strasse",)), ("İstanbul paint", ("paint",)), ("aaaa", ("aa", "a")), ("", ("a",)), ("abcabc", ("bc", "ca"))):
+        pieces = core._marked(text, words)
+        assert "".join(piece for piece, _ in pieces) == text and all(piece for piece, _ in pieces)
+
+
+# Settings
+
+def test_every_part_of_the_settings_opens(world):
+    from work_web.personal import SECTIONS
+    page = world.reader.open("settings/")
+    assert [row.get_text() for row in page.select("main .sets a > span, main .sets button > span")] == ["Time zone", "Family and work", "Look", "AI", "Screenshots", "Setup guide and tips", "GoreeCloud Labs", "Support", "Sign out"]
+    for section in SECTIONS:
+        assert world.reader.open(f"settings/{section}/").select_one("main h1").get_text() == SECTIONS[section]
+    assert world.reader.visit(ROOT + "settings/secrets/")[0].status_code == 404
+    assert "no AI features yet" in world.reader.open("settings/ai/").get_text() and "Nothing to try right now" in world.reader.open("settings/labs/").get_text()
+    assert world.sam.email in world.reader.open("settings/profile/").get_text()
+    form = next(form for form in page.select("main form") if "Sign out" in form.get_text())
+    assert world.reader.send(form).status_code == 303 and not world.reader.signed_in
+
+
+def choose(world, section, **values):
+    form = world.reader.open(f"settings/{section}/").select_one("#task form")
+    fields = {"csrfmiddlewaretoken": form.input["value"], **values}
+    return world.reader.client.post(form["action"], fields, secure=True, HTTP_ACCEPT=HTML, HTTP_REFERER="https://testserver" + ROOT)
+
+
+def test_look_stays_on_this_device_and_takes_only_fixed_words(world):
+    page = world.reader.open("today/")
+    assert page.html["data-gc-theme"] == "auto" and not page.html.has_attr("data-solid") and len(page.select("meta[name=theme-color]")) == 2
+    response = choose(world, "look", theme="dark", glass="1")
+    cookie = response.cookies["work_look"]
+    assert cookie.value == "dark.10" and cookie["secure"] and cookie["samesite"] == "Lax"
+    page = world.reader.open("today/")
+    assert page.html["data-gc-theme"] == "dark" and page.html.has_attr("data-still") and not page.html.has_attr("data-solid") and len(page.select("meta[name=theme-color]")) == 1
+    for value in ('dark"><script>', "dark", "purple.11", "dark.1", "dark.111", ""):
+        world.reader.client.cookies["work_look"] = value
+        assert world.reader.open("today/").html["data-gc-theme"] == "auto"
+    assert choose(world, "look", theme="<x>").cookies["work_look"].value == "auto.00"
+
+
+def test_choices_are_saved_for_one_person(world):
+    other = Preference.objects.create(user=world.dana)
+    assert choose(world, "time-zone", follow="fixed", time_zone="Asia/Tokyo").status_code == 303
+    page = world.reader.open("today/")
+    assert page.body["data-zone"] == "" and page.select_one(".top-line p").get_text().startswith(screens.long_day(core.local_date("Asia/Tokyo")))
+    assert choose(world, "time-zone", follow="fixed", time_zone="Mars/Base").status_code == 404
+    choose(world, "time-zone", follow="device", time_zone="Asia/Tokyo")
+    choose(world, "screenshots", screenshots="block")
+    assert choose(world, "screenshots", screenshots="maybe").status_code == 404 and choose(world, "screenshots", guide_step="4").status_code == 404
+    choose(world, "guide", tips="1")
+    mine = Preference.objects.get(user=world.sam)
+    assert (mine.time_zone, mine.screenshots, mine.tips_on) == ("", "block", True) and Preference.objects.get(pk=other.pk).screenshots == "always"
+    assert "Blocked" in world.reader.open("settings/").get_text()
+    assert world.reader.client.post(ROOT + "settings/", {}, secure=True).status_code == 403
+
+
+# Problem reports
+
+def reports(*args):
+    out = StringIO()
+    call_command("work_reports", *args, stdout=out)
+    return out.getvalue()
+
+
+def test_report_is_shown_first_sent_once_and_read_only_by_the_operator(world):
+    world.task("Private thought", days=0)
+    form = world.reader.open("settings/report/").select_one("#task form")
+    typed = {"wrong": "The bar stays <empty>", "before": "I ticked\r\ntwo tasks", "details": "1", "screen": "390 x 844", "go": "look"}
+    page = BeautifulSoup(world.reader.send(form, **typed).content, "html.parser")
+    shown = page.select_one(".look-over").get_text("|")
+    assert all(text in shown for text in ("The bar stays <empty>", "I ticked", "Version: 0.1.0", "390 x 844", "Sam Example")) and "Private thought" not in page.main.get_text()
+    assert ProblemReport.objects.count() == 0
+    changed = BeautifulSoup(world.reader.send(page.select_one("#task form"), go="change").content, "html.parser")
+    assert changed.find("input", attrs={"name": "wrong"})["value"] == "The bar stays <empty>"
+    for _ in range(2):
+        assert world.reader.send(page.select_one("#task form"), go="send")["Location"] == ROOT + "settings/sent/"
+    report = ProblemReport.objects.get()
+    assert (report.user, report.wrong, report.before) == (world.sam, "The bar stays <empty>", "I ticked\ntwo tasks") and set(report.details) == {"version", "screen"}
+    assert "reports=1" in reports("list") and "Sam Example" in reports("show", str(report.pk)) and "I ticked\ntwo tasks" in reports("show", str(report.pk))
+    for path in ("settings/", "settings/support/", "settings/report/", "settings/sent/"):
+        assert "stays" not in world.reader.open(path).get_text()
+    assert "deleted=1" in reports("delete", str(report.pk)) and ProblemReport.objects.count() == 0
+    with pytest.raises(CommandError):
+        reports("show", str(report.pk))
+
+
+def test_report_without_details_limits_and_mistakes(world):
+    form = world.reader.open("settings/report/").select_one("#task form")
+    fields = {"before": "", "details": None, "go": "send"}
+    response = world.reader.send(form, wrong="  ", **fields)
+    assert response.status_code == 400 and "Say in a few words" in response.content.decode() and world.reader.send(form, wrong="x" * 201, **fields).status_code == 400
+    assert world.reader.send(form, wrong="\x1b[2JTidy\u202e", **fields).status_code == 303
+    report = ProblemReport.objects.get()
+    assert report.details == {} and "\x1b" not in reports("list") + reports("show", str(report.pk)) and "\u202e" not in reports("list")
+    for number in range(4):
+        world.reader.send(world.reader.open("settings/report/").select_one("#task form"), wrong=f"Number {number}", **fields)
+    response = world.reader.send(world.reader.open("settings/report/").select_one("#task form"), wrong="One too many", **fields)
+    assert response.status_code == 429 and "One too many" in response.content.decode() and ProblemReport.objects.count() == 5
+    User.objects.filter(pk=world.sam.pk).update(display_name="\x1b[31mSam")
+    assert "\x1b" not in reports("show", str(report.pk))
 
 
 # The installed app

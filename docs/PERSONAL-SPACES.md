@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.2 |
+| Internal revision | rev.3 |
 | External version | 0.1.0 |
-| Last edited | 2027-01-01T23:38:33+00:00 |
+| Last edited | 2027-01-02T01:00:18+00:00 |
 | Location | GoreeCloud/work/docs/PERSONAL-SPACES.md |
 | Format | UTF-8 Markdown |
 
@@ -60,6 +60,7 @@ An item can move from a personal inbox to a shared project, or back, and stays t
 | Session status and sign-out | 240 a minute | Network address |
 | Sign-out notices from Identity | 600 a minute | Network address |
 | Asking Identity for new signing keys | 6 a minute | All of Work |
+| Problem reports | 5 an hour | Account |
 | API reads | 300 a minute | Account |
 | API writes | 60 a minute | Account |
 

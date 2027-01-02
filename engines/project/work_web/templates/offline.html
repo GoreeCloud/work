@@ -1,18 +1,6 @@
 <!doctype html>
-<html lang="en" data-gc-theme="auto">
+<html lang="en" data-gc-theme="{{ look.theme }}"{% if not look.glass %} data-solid{% endif %}{% if not look.movement %} data-still{% endif %}>
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#8FD3F4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0F2537" media="(prefers-color-scheme: dark)">
-<title>You’re offline · Work</title>
-<link rel="icon" href="{{ favicon }}" sizes="32x32">
-<link rel="icon" href="{{ icon }}" type="image/svg+xml">
-<link rel="apple-touch-icon" href="{{ touch_icon }}">
-<link rel="manifest" href="{{ manifest }}">
-{% for sheet in sheets %}<link rel="stylesheet" href="{{ sheet }}">
-{% endfor %}<script src="{{ script }}" defer></script>
-</head>
-<body class="gc-app work-app plain" data-kind="offline"><main class="quiet"><svg class="planner" aria-hidden="true" viewBox="0 0 300 230"><g transform="rotate(-5 150 115)"><g class="tb"><rect class="m-you" x="250" y="40" width="32" height="36" rx="8"/><rect class="m-family" x="250" y="84" width="32" height="36" rx="8"/><rect class="m-work" x="250" y="128" width="32" height="36" rx="8"/></g><rect class="f-cover" x="34" y="16" width="230" height="188" rx="16"/><rect class="f-paper" x="50" y="28" width="200" height="164" rx="9"/><g class="rings"><rect x="26" y="44" width="34" height="11" rx="5.500"/><rect x="26" y="80" width="34" height="11" rx="5.500"/><rect x="26" y="116" width="34" height="11" rx="5.500"/><rect x="26" y="152" width="34" height="11" rx="5.500"/></g><g class="f-soft"><rect x="112" y="55" width="104" height="8" rx="4"/><rect x="112" y="87" width="82" height="8" rx="4"/><rect x="112" y="119" width="112" height="8" rx="4"/><rect x="112" y="151" width="70" height="8" rx="4"/></g></g></svg><div class="say"><h1>You’re offline</h1><p>Your tasks are safe. They come back as soon as you’re connected again.</p><p><a class="btn" href="{{ home }}">Try again</a></p></div></main></body>
+{% include "head.html" with page_title="You’re offline" %}</head>
+<body class="gc-app work-app plain" data-kind="offline" data-probe="{{ worker }}"><main class="quiet">{% include "planner.html" with boxes=1 %}<div class="say"><h1>You’re offline</h1><p>Your tasks are safe. They come back as soon as you’re connected again.</p><p><a class="btn" href="{{ home }}">Try again</a></p></div></main></body>
 </html>

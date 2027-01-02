@@ -62,6 +62,15 @@ def address(notice=""):
     return reverse("work-sign-in-page") + (f"?notice={notice}" if notice else "")
 
 
+def unlogged_query(view):
+    """Hide an address's query from request logging, where it holds something private."""
+    def wrapped(request):
+        request.GET  # Parse before clearing; Django caches the result.
+        request.META["QUERY_STRING"] = ""
+        return view(request)
+    return wrapped
+
+
 def asset_url(name):
     return reverse("work-asset", args=[NAMES[name]])
 

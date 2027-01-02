@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.14 |
+| Internal revision | rev.15 |
 | External version | 0.1.0 |
-| Last edited | 2027-01-01T23:38:33+00:00 |
+| Last edited | 2027-01-02T01:00:18+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -15,6 +15,10 @@
 - Add explicitly admitted, disabled-by-default issuer/subject account association and synthetic PostgreSQL qualification. No email constraint, existing account workflow, production gate or dependencies changed. Hosted acceptance pending.
 
 ## Unreleased
+- Add the setup guide, three tips, search, settings, problem reports and a waiting page, from the drawings approved on January 1, 2027. See docs/SCREENS.md.
+- Fix the offline page staying on the screen after the connection came back.
+- Each person can now sort shared spaces into Family or Work for themselves.
+- Add migration `work_ledger.0007` for a person's own choices and for problem reports, and the command `work_reports`.
 - When Identity ends someone's session, Work ends the sessions that came from it. Disabling an account alone sends no notice; see docs/IDENTITY-SIGN-IN.md.
 - Add `work_personal_space`, which shows, restores or replaces a deleted personal space.
 - Fix personal spaces that could not be deleted cleanly, because their address was too long for the engine.
