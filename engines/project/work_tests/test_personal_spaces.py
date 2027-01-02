@@ -404,12 +404,12 @@ def test_api_limits_are_per_account_and_per_kind(settings):
 def test_sign_in_limit_ignores_a_spoofed_address(settings):
     settings.WORK_RATE_LIMITS = {"sign_in": (2, 3600), "callback": (1, 3600)}
     client = Client()
-    codes = [client.post("/fixture/v1/session/sign-in/", secure=True, HTTP_X_FORWARDED_FOR=f"198.51.100.{index}").status_code
+    codes = [client.post("/session/sign-in/", secure=True, HTTP_X_FORWARDED_FOR=f"198.51.100.{index}").status_code
              for index in range(3)]
     assert codes == [503, 503, 429]
-    assert client.get("/fixture/v1/session/callback/", secure=True).status_code == 503
-    assert client.get("/fixture/v1/session/callback/", secure=True).status_code == 429
-    assert client.post("/fixture/v1/session/sign-in/", secure=True, REMOTE_ADDR="192.0.2.1").status_code == 503
+    assert client.get("/session/callback/", secure=True).status_code == 503
+    assert client.get("/session/callback/", secure=True).status_code == 429
+    assert client.post("/session/sign-in/", secure=True, REMOTE_ADDR="192.0.2.1").status_code == 503
 
 
 # HTTP contract

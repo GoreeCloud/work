@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Work for one private trial. Built from engines/project by work.py.
+FROM docker.io/library/python:3.12-alpine3.22@sha256:a190708a2dec1bd18b1decb539f8e8f5407abaa9bf39cacda583f7f8c11db322 AS base
+
+FROM base AS build
+RUN apk add --no-cache build-base postgresql16-dev
+RUN pip install --no-cache-dir --disable-pip-version-check uv==0.12.21
+ENV UV_PROJECT_ENVIRONMENT=/venv UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_NO_CACHE=1
+WORKDIR /source
+COPY pyproject.toml uv.lock ./
+# Exactly the locked versions, each checked against its recorded hash.
+RUN uv sync --locked --no-default-groups --group production --compile-bytecode
+COPY . /work
+# However the source was checked out: readable by the account that runs Work, and changeable by nobody.
+RUN chmod -R u=rwX,go=rX /work
+
+FROM base
+# The database's own tools, for backups. They must have the same main version as the database.
+RUN apk add --no-cache postgresql16-client tzdata \
+ && pip uninstall -y --disable-pip-version-check --root-user-action=ignore pip \
+ && rm -rf /usr/local/lib/python3.12/ensurepip /root/.cache
+COPY --from=build /venv /venv
+COPY --from=build /work /work
+ENV PATH=/venv/bin:/usr/libexec/postgresql16:/usr/local/bin:/usr/bin:/bin \
+    DJANGO_SETTINGS_MODULE=plane.settings.work_trial PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /work
+USER 65532:65532
+ARG REVISION
+LABEL org.opencontainers.image.title="GoreeCloud Work trial" org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.source="https://github.com/GoreeCloud/work" org.opencontainers.image.revision="${REVISION}"
+CMD ["sh", "-c", "exec gunicorn plane.wsgi --bind \"$WORK_BIND\" --workers 2 --threads 4 --worker-tmp-dir /dev/shm --timeout 30 --max-requests 2000 --max-requests-jitter 200"]

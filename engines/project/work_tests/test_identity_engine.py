@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Real sign-ins through the Keycloak version GoreeCloud Identity is built from. Started by run_identity_engine.sh."""
+import json
 import os
 import queue
 import threading
@@ -11,13 +12,13 @@ import requests
 from bs4 import BeautifulSoup
 from django.test import Client
 from plane.db.models import User
-from work_identity import admission, oidc
+from work_identity import admission, client_key, oidc
 
 URL = os.environ.get("WORK_ENGINE_URL")
 pytestmark = [pytest.mark.django_db, pytest.mark.skipif(not URL, reason="needs run_identity_engine.sh")]
-HOME = "/fixture/v1/session/"
-CALLBACK = "https://testserver/fixture/v1/session/callback/"
-BROWSER_CALLBACK = "https://127.0.0.1:18444/fixture/v1/session/callback/"  # See test_sign_in_browser.py.
+HOME = "/session/"
+CALLBACK = "https://testserver/session/callback/"
+BROWSER_CALLBACK = "https://127.0.0.1:18444/session/callback/"  # See test_sign_in_browser.py.
 EMAIL = "same-person@example.invalid"
 
 
@@ -169,7 +170,7 @@ def test_sign_in_sign_out_return_and_fresh_sign_in(engine, use):
     use(space)
     user, person = local_account(engine, space), Person(engine)
     response = person.sign_in()
-    assert (response.status_code, response["Location"]) == (303, "/fixture/v1/your-work/"), response.content
+    assert (response.status_code, response["Location"]) == (303, "/your-work/"), response.content
     assert person.asked_for_password and person.state()["signed_in"]
     assert person.work.session["_auth_user_id"] == str(user.pk)
     assert person.post("sign-out/").status_code == 204 and not person.state()["signed_in"]
@@ -177,6 +178,31 @@ def test_sign_in_sign_out_return_and_fresh_sign_in(engine, use):
     assert person.sign_in().status_code == 303 and not person.asked_for_password
     person.post("sign-out/")
     assert person.sign_in(fresh="1").status_code == 303 and person.asked_for_password
+
+
+def test_sign_in_with_works_own_key_instead_of_a_secret(engine, use, settings, tmp_path):
+    """The client is the one that Identity's own list of approved apps makes for a website with a key."""
+    space = engine.spaces[0]
+    engine.renew()
+    public = client_key.create(tmp_path / "client.key")
+    engine.admin("POST", f"/{space}/clients", json={
+        "clientId": "work-key", "enabled": True, "publicClient": False, "protocol": "openid-connect", "standardFlowEnabled": True,
+        "directAccessGrantsEnabled": False, "implicitFlowEnabled": False, "serviceAccountsEnabled": False, "fullScopeAllowed": False,
+        "redirectUris": [CALLBACK], "webOrigins": [], "defaultClientScopes": ["basic"], "optionalClientScopes": [], "clientAuthenticatorType": "client-jwt",
+        "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "-", "use.jwks.string": "true", "use.jwks.url": "false",
+                       "jwks.string": json.dumps(public), "token.endpoint.auth.signing.alg": "ES256", "token.endpoint.auth.signing.max.exp": "60",
+                       "access.token.header.type.rfc9068": "true", "access.token.signed.response.alg": "RS256", "access.token.lifespan": "300"}})
+    use(space)
+    settings.WORK_IDENTITY = {"issuer": engine.issuer(space), "client_id": "work-key", "client_key": str(tmp_path / "client.key"),
+                              "redirect_uri": CALLBACK, "ca_bundle": os.environ["WORK_ENGINE_CA"]}
+    local_account(engine, space)
+    person = Person(engine)
+    for _ in range(2):  # Each proof works once, so the second sign-in needs a new one.
+        assert person.sign_in().status_code == 303 and person.state()["signed_in"]
+        person.post("sign-out/")
+    (tmp_path / "client.key").unlink()
+    client_key.create(tmp_path / "client.key")  # A key that Identity does not know.
+    assert person.sign_in().status_code == 400 and not person.state()["signed_in"]
 
 
 def test_same_email_in_another_space_is_a_different_person(engine, use):

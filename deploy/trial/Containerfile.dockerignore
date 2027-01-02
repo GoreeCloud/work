@@ -1,0 +1,16 @@
+# Only what runs. Nothing that is not listed can slip in.
+*
+!pyproject.toml
+!uv.lock
+!manage.py
+!LICENSE*
+!plane
+!templates
+!work_core
+!work_identity
+!work_ledger
+!work_web
+**/__pycache__
+**/*.pyc
+**/tests
+plane/static-assets

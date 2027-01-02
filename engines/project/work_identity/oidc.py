@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 from authlib.integrations.django_client import DjangoIntegration, DjangoOAuth2App
 from django.conf import settings
 
+from . import client_key
+
 # Authlib writes the PKCE verifier to its debug log.
 logging.getLogger("authlib").setLevel(logging.INFO)
 
@@ -35,8 +37,9 @@ class SignInRejected(Exception):
 class Config:
     issuer: str
     client_id: str
-    client_secret: str = field(repr=False)
     redirect_uri: str
+    client_secret: str = field(default="", repr=False)
+    client_key: str = ""  # A file with Work's own key. Use this or the shared secret, never both.
     ca_bundle: str = ""
 
 
@@ -62,7 +65,7 @@ def load_config():
         raise SignInUnavailable("Identity sign-in is not configured") from None
     if not all(isinstance(value, str) for value in vars(config).values()):
         raise SignInUnavailable("Identity sign-in is not configured")
-    if not (config.client_id and config.client_secret and _https(config.issuer) and _https(config.redirect_uri)
+    if not (config.client_id and bool(config.client_secret) != bool(config.client_key) and _https(config.issuer) and _https(config.redirect_uri)
             and not config.issuer.endswith("/")):
         raise SignInUnavailable("Identity sign-in is not configured")
     return config
@@ -72,10 +75,11 @@ class IdentityApp(DjangoOAuth2App):
     def __init__(self, config):
         super().__init__(
             DjangoIntegration("identity"), name="identity", client_id=config.client_id,
-            client_secret=config.client_secret,
+            client_secret=config.client_secret or None,
             server_metadata_url=config.issuer + "/.well-known/openid-configuration",
             client_kwargs={
-                "scope": "openid", "code_challenge_method": "S256", "token_endpoint_auth_method": "client_secret_basic",
+                "scope": "openid", "code_challenge_method": "S256",
+                "token_endpoint_auth_method": client_key.signer(config.client_key, config.issuer) if config.client_key else "client_secret_basic",
                 "default_timeout": 10, "max_redirects": 0, "trust_env": False, "verify": config.ca_bundle or True,
             })
         self.issuer = config.issuer

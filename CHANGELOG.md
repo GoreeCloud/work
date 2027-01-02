@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.16 |
+| Internal revision | rev.17 |
 | External version | 0.1.0 |
-| Last edited | 2027-01-02T08:01:32+00:00 |
+| Last edited | 2027-01-02T12:35:22+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -15,6 +15,11 @@
 - Add explicitly admitted, disabled-by-default issuer/subject account association and synthetic PostgreSQL qualification. No email constraint, existing account workflow, production gate or dependencies changed. Hosted acceptance pending.
 
 ## Unreleased
+- Add a container package and settings for a private trial: no published port, no way to the internet, a database without a network, and backup, rehearsal, restore and removal. See docs/PRIVATE-TRIAL.md. Production settings still refuse to start.
+- Work can sign in to Identity with a key of its own instead of a shared secret.
+- Add `work_identity_admission welcome` and `people`: whoever runs the server makes each account, without a password or an email address.
+- Work's pages have proper addresses, such as `/your-work/`. Only the internal JSON contract keeps its test address. An app installed from an earlier test copy has to be installed again.
+- Say in Work's own words when an address does not exist or something fails.
 - Work is a project tool now, with the tagline "Every project, moving forward." Add Your work, Drafts, projects as a list and as a board, steps that each project can change, and items with people, labels, size, dates, sub-items, links, comments and history. See docs/SCREENS.md.
 - Remove Today, Inbox, Upcoming, the sorting into You, Family and Work, and the command `work_space_area`. Migration `work_ledger.0008` drops the two tables that held only that sorting. No item or project is changed: open tasks from the old Inbox are under Drafts.
 - New setup guide: a first project, its steps and its first items.

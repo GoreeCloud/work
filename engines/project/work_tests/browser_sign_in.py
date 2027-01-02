@@ -7,8 +7,8 @@ import sys
 from playwright.sync_api import expect, sync_playwright
 
 WORK, IDENTITY = "https://127.0.0.1:18444", "https://localhost:18443"
-PAGE = WORK + "/fixture/v1/sign-in/"
-YOURS = WORK + "/fixture/v1/your-work/"
+PAGE = WORK + "/sign-in/"
+YOURS = WORK + "/your-work/"
 GUIDE = YOURS.replace("your-work", "guide")
 ENGINE = os.environ.get("WORK_BROWSER", "chromium")
 SHOTS = os.environ.get("WORK_BROWSER_SHOTS")

@@ -1,6 +1,6 @@
 # Work's own screens
 
-Status: test fixture only. Nothing is deployed, and production settings still refuse to start.
+Status: development. They run in the tests and in a [private trial](PRIVATE-TRIAL.md); production settings still refuse to start.
 
 Built from the drawings that the founder approved on January 1, 2027. Work is a project tool. Personal and family tasks belong to GoreeCloud Tasks and GoreeCloud Family.
 
@@ -8,16 +8,16 @@ Built from the drawings that the founder approved on January 1, 2027. Work is a 
 
 | Screen | Address | What it does |
 | --- | --- | --- |
-| Your work | `/fixture/v1/your-work/` | Everything open that someone gave to this person, from all projects: late, today, this week, next week, later, without a date |
-| Drafts | `/fixture/v1/drafts/` | The person's own notes. Nobody else can see them |
-| Projects | `/fixture/v1/projects/` | Every project, how far it is and who can see it |
-| One project | `/fixture/v1/projects/ID/` | Its items as a list or as a board, with a filter for person, label and priority |
+| Your work | `/your-work/` | Everything open that someone gave to this person, from all projects: late, today, this week, next week, later, without a date |
+| Drafts | `/drafts/` | The person's own notes. Nobody else can see them |
+| Projects | `/projects/` | Every project, how far it is and who can see it |
+| One project | `/projects/ID/` | Its items as a list or as a board, with a filter for person, label and priority |
 | New project, its name and picture, its steps | `.../projects/new/`, `.../details/`, `.../steps/` | For people who lead the project |
 | One item | `?task=ID` on any of these | Beside the list on a computer, on its own on a phone or in a narrow window |
-| Search | `/fixture/v1/search/` | Names and text of everything the person can see, a number such as WEB-24, and three ready-made lists |
-| Setup guide | `/fixture/v1/guide/` | Four steps, shown on the first visit |
-| Settings | `/fixture/v1/settings/` | Profile, time zone, look, AI, screenshots, guide and tips, Labs, Support and signing out |
-| No connection | `/fixture/v1/offline/` | Shown by the installed app. The same for everyone |
+| Search | `/search/` | Names and text of everything the person can see, a number such as WEB-24, and three ready-made lists |
+| Setup guide | `/guide/` | Four steps, shown on the first visit |
+| Settings | `/settings/` | Profile, time zone, look, AI, screenshots, guide and tips, Labs, Support and signing out |
+| No connection | `/offline/` | Shown by the installed app. The same for everyone |
 
 An item has a step, people, a priority, a start and a due date, a size, labels, text, sub-items, links to other items, comments and its history.
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Sign-in, sign-out and session status. Fixture-only routes; see login_urls.py."""
+"""Sign-in, sign-out and session status. See page_urls.py for the addresses."""
 import logging
 
 from django.conf import settings
