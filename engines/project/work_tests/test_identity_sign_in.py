@@ -11,7 +11,7 @@ from uuid import uuid4
 import jwt
 import pytest
 import requests
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -665,14 +665,15 @@ def test_the_public_half_holds_no_private_part(key_file):
         client_key.create(key_file)
 
 
-@pytest.mark.parametrize("damage", ["missing", "open", "link", "empty", "other_kind", "long"])
+@pytest.mark.parametrize("damage", ["missing", "open", "link", "empty", "other_kind", "other_curve", "long"])
 def test_an_unusable_key_stops_the_sign_in(provider, settings, key_file, tmp_path, damage, caplog):
     path = tmp_path / "used.key"
     if damage == "link":
         path.symlink_to(key_file)
     elif damage != "missing":
         other = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-        path.write_bytes({"open": key_file.read_bytes(), "empty": b"", "other_kind": other, "long": key_file.read_bytes() + b"\n" * 5000}[damage])
+        curve = ec.generate_private_key(ec.SECP384R1()).private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+        path.write_bytes({"open": key_file.read_bytes(), "empty": b"", "other_kind": other, "other_curve": curve, "long": key_file.read_bytes() + b"\n" * 5000}[damage])
         path.chmod(0o640 if damage == "open" else 0o600)
     with pytest.raises(client_key.UnusableKey):
         client_key.load(path)

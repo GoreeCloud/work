@@ -16,6 +16,7 @@ from django.test import Client
 from django.urls import set_urlconf
 from plane.db.models import User
 from work_identity import client_key, oidc
+from work_identity.models import IdentityAssociation
 from work_tests.test_identity_sign_in import HOME, ISSUER, Browser, account, provider  # noqa: F401
 from work_web import pages
 
@@ -286,6 +287,8 @@ def test_a_person_uses_the_trial(running, provider):  # noqa: F811
     for name in ("guide", "projects", "settings"):
         assert browser.get(f"/{name}/", **asked).status_code == 200
     assert browser.get("/your-work/", **{**asked, "HTTP_HOST": "other.example.org"}).status_code == 404
+    IdentityAssociation.objects.update(enabled=False)  # Access ends with the next request.
+    assert browser.get("/projects/", **asked)["Location"] == "/sign-in/"
 
 
 def test_the_trial_has_no_other_ways_in(running):
