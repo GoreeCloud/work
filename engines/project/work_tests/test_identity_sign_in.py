@@ -12,21 +12,22 @@ import jwt
 import pytest
 import requests
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client
 from django.utils import timezone
 from freezegun import freeze_time
 from plane.db.models import Project, ProjectMember, Session, State, User, Workspace, WorkspaceMember
-from work_identity import backchannel, oidc
+from work_identity import backchannel, client_key, oidc
 from work_identity.models import IdentityAssociation
+from work_ledger.models import Preference
 
 pytestmark = pytest.mark.django_db
 ISSUER = "https://identity.example.invalid/realms/personal"
 OTHER_ISSUER = "https://identity.example.invalid/realms/other"
-CALLBACK = "https://testserver/fixture/v1/session/callback/"
-HOME = "/fixture/v1/session/"
+CALLBACK = "https://testserver/session/callback/"
+HOME = "/session/"
 KEY, OTHER_KEY = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
 
 
@@ -147,7 +148,7 @@ def test_sign_in_uses_code_flow_with_pkce_and_opens_a_session(provider):
     assert query["code_challenge_method"] == "S256" and query["redirect_uri"] == CALLBACK and "prompt" not in query
     old_key = browser.client.cookies["session-id"].value
     response = browser.finish(query)
-    assert (response.status_code, response["Location"]) == (303, "/fixture/v1/your-work/") and "no-store" in response["Cache-Control"]
+    assert (response.status_code, response["Location"]) == (303, "/your-work/") and "no-store" in response["Cache-Control"]
     cookie = browser.client.cookies["session-id"]
     assert cookie.value != old_key and cookie["secure"] and cookie["httponly"] and cookie["samesite"] == "Lax"
     assert browser.signed_in
@@ -628,3 +629,106 @@ def test_notice_is_not_logged(provider, caplog):
     assert "ended 1 Work sessions" in caplog.text
     for private in (good, bad, "private-nonce", "session-one", "subject-one"):
         assert private not in caplog.text
+
+
+# Work's own key instead of a shared secret
+
+@pytest.fixture
+def key_file(tmp_path):
+    client_key.create(tmp_path / "client.key")
+    return tmp_path / "client.key"
+
+
+def test_a_sign_in_with_works_own_key(provider, settings, key_file):
+    settings.WORK_IDENTITY = {"issuer": ISSUER, "client_id": "work-web", "client_key": str(key_file), "redirect_uri": CALLBACK}
+    for _ in range(2):
+        IdentityAssociation.objects.exists() or account()
+        browser = Browser()
+        assert browser.sign_in(provider)["Location"] == "/your-work/" and browser.signed_in
+    public = client_key.public_keys(client_key.load(key_file))["keys"][0]
+    proofs = []
+    for request in provider.token_requests:
+        sent = {name: values[0] for name, values in parse_qs(request.body).items()}
+        assert "Authorization" not in request.headers and "client_secret" not in sent and sent["client_id"] == "work-web"
+        assert sent["client_assertion_type"] == "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+        assert jwt.get_unverified_header(sent["client_assertion"]) == {"alg": "ES256", "typ": "JWT", "kid": public["kid"]}
+        proofs.append(jwt.decode(sent["client_assertion"], jwt.PyJWK(public).key, algorithms=["ES256"], audience=ISSUER,
+                                 options={"require": ["iss", "sub", "aud", "exp", "iat", "jti"]}))
+    assert len({proof["jti"] for proof in proofs}) == 2
+    assert all(proof["iss"] == proof["sub"] == "work-web" and proof["exp"] - proof["iat"] <= 60 for proof in proofs)
+
+
+def test_the_public_half_holds_no_private_part(key_file):
+    public = client_key.public_keys(client_key.load(key_file))
+    assert set(public["keys"][0]) == {"kty", "crv", "x", "y", "kid", "alg", "use"}
+    with pytest.raises(FileExistsError):
+        client_key.create(key_file)
+
+
+@pytest.mark.parametrize("damage", ["missing", "open", "link", "empty", "other_kind", "long"])
+def test_an_unusable_key_stops_the_sign_in(provider, settings, key_file, tmp_path, damage, caplog):
+    path = tmp_path / "used.key"
+    if damage == "link":
+        path.symlink_to(key_file)
+    elif damage != "missing":
+        other = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+        path.write_bytes({"open": key_file.read_bytes(), "empty": b"", "other_kind": other, "long": key_file.read_bytes() + b"\n" * 5000}[damage])
+        path.chmod(0o640 if damage == "open" else 0o600)
+    with pytest.raises(client_key.UnusableKey):
+        client_key.load(path)
+    settings.WORK_IDENTITY = {"issuer": ISSUER, "client_id": "work-web", "client_key": str(path), "redirect_uri": CALLBACK}
+    account()
+    browser = Browser()
+    assert browser.sign_in(provider).status_code == 400 and not browser.signed_in
+    assert "PRIVATE KEY" not in caplog.text and provider.token_requests == []
+
+
+def test_a_key_and_a_shared_secret_together_are_refused(provider, settings, key_file):
+    settings.WORK_IDENTITY = {**settings.WORK_IDENTITY, "client_key": str(key_file)}
+    assert Browser().get().json()["sign_in_available"] is False
+
+
+# Letting a person in
+
+def command(*arguments):
+    out = StringIO()
+    call_command("work_identity_admission", *arguments, stdout=out)
+    return out.getvalue()
+
+
+def test_the_person_who_runs_work_lets_someone_in(provider):
+    made = command("welcome", "--name", " Sam  Example ", "--issuer", ISSUER, "--subject", "subject-one", "--workspace", "Example Studio", "--time-zone", "America/Chicago")
+    person = User.objects.get(pk=made.split()[1])
+    assert (person.display_name, person.user_timezone) == ("Sam Example", "America/Chicago") and person.email.endswith("@none.invalid")
+    assert not (person.has_usable_password() or person.is_staff or person.is_superuser)
+    browser = Browser()
+    assert browser.sign_in(provider)["Location"] == "/your-work/"
+    assert browser.get("/your-work/")["Location"] == "/guide/"  # The first visit.
+    Preference.objects.filter(user=person).update(guide_ended_at=timezone.now())
+    for name in ("your-work", "drafts", "projects", "projects/new", "settings", "settings/profile", "search"):
+        assert browser.client.get(f"/{name}/", secure=True, HTTP_ACCEPT="text/html").status_code == 200, name
+    assert b"none.invalid" not in browser.client.get("/settings/profile/", secure=True, HTTP_ACCEPT="text/html").content
+    command("welcome", "--name", "Dana", "--issuer", ISSUER, "--subject", "subject-two", "--workspace", "Example Studio")
+    roles = WorkspaceMember.objects.filter(workspace__name="Example Studio").order_by("-role").values_list("member__display_name", "role")
+    assert list(roles) == [("Sam Example", 20), ("Dana", 15)]
+    command("revoke", "--user", str(person.pk))
+    assert not browser.signed_in
+    assert [line.split(" ", 1)[1] for line in command("people").splitlines()] == ["may sign in Dana", "stopped Sam Example"]
+
+
+@pytest.mark.parametrize("change", [{"--name": " "}, {"--name": "x" * 61}, {"--subject": "subject-one"}, {"--issuer": ""},
+                                    {"--time-zone": "Mars/Base"}, {"--workspace": "y" * 81}])
+def test_a_refused_welcome_leaves_nothing_behind(provider, change):
+    account()
+    before = (User.objects.count(), Workspace.objects.count(), IdentityAssociation.objects.count())
+    words = {"--name": "Dana", "--issuer": ISSUER, "--subject": "subject-two", "--workspace": "Example Studio", **change}
+    with pytest.raises(CommandError):
+        command("welcome", *(part for pair in words.items() for part in pair))
+    assert (User.objects.count(), Workspace.objects.count(), IdentityAssociation.objects.count()) == before
+
+
+def test_someones_own_space_is_never_joined(provider):
+    command("welcome", "--name", "Sam", "--issuer", ISSUER, "--subject", "subject-one")
+    command("welcome", "--name", "Dana", "--issuer", ISSUER, "--subject", "subject-two", "--workspace", "Personal")
+    assert WorkspaceMember.objects.filter(member__display_name="Dana").count() == 2
+    assert all(WorkspaceMember.objects.filter(workspace=row.workspace).count() == 1 for row in WorkspaceMember.objects.all())

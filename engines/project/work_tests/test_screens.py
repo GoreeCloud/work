@@ -25,7 +25,7 @@ from work_tests.test_sign_in_page import HTML, Person
 from work_web import pages, screens
 
 pytestmark = pytest.mark.django_db
-ROOT = "/fixture/v1/"
+ROOT = "/"
 
 
 class Reader(Person):
@@ -566,7 +566,7 @@ def test_what_people_type_stays_text(world):
         assert nasty in page.get_text() or any(nasty == tag.get("value") for tag in page.find_all("input"))
 
 
-@pytest.mark.parametrize("address", ["https://evil.example/fixture/v1/your-work/", "//evil.example/fixture/v1/your-work/", "/favicon.ico", "javascript:alert(1)", "/fixture/v1/session/sign-out/", "", "\\\\evil.example", "/nowhere/"])
+@pytest.mark.parametrize("address", ["https://evil.example/your-work/", "//evil.example/your-work/", "/favicon.ico", "javascript:alert(1)", "/session/sign-out/", "", "\\\\evil.example", "/nowhere/"])
 def test_forms_return_only_to_works_own_screens(world, address):
     world.task("Go", world.home, 0)
     form = world.reader.tick(world.reader.open(), "Go")

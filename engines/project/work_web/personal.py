@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The setup guide, the tips, the settings and problem reports, from the drawings approved on January 1, 2027.
 
-Like the other screens, all of it works with plain forms. Fixture-only routes; see urls.py.
+Like the other screens, all of it works with plain forms. See urls.py for the addresses.
 """
 from uuid import UUID, uuid4
 from zoneinfo import available_timezones
@@ -19,6 +19,8 @@ from work_core import projects as making
 from work_core import screens as core
 from work_core.limits import RateLimited, hit
 from work_core.service import capture
+
+from work_identity.admission import NO_EMAIL
 
 from . import look
 from .screens import _ENGINE, ICONS, NOTICES, STEPS, TONES, SeeOther, _files, _only, _secure, answer, link, screen, show
@@ -236,7 +238,7 @@ def _page(request, section=None, *, status=200, **values):
     return show(request, "settings", "Settings", status=status, section=section, section_title=SECTIONS.get(section), section_address=link.get(section), section_up=link[UP[section]] if section in UP else reverse("work-settings"),
                 setting_rows=[(name, [{"key": key, "label": SECTIONS[key], "icon": icon, "value": value, "url": link[key], "current": key == (UP.get(section) or section)} for key, icon, value in group]) for name, group in rows],
                 link=link, sign_out=reverse("work-sign-out"), choice=found, look_now=chosen, source=SOURCE, security=SECURITY, version=own.VERSION, account_page=account,
-                email=request.user.email, zones=sorted(available_timezones()) if section == "time-zone" else (), guide_address=reverse("work-guide"), **values)
+                email="" if request.user.email.endswith(NO_EMAIL) else request.user.email, zones=sorted(available_timezones()) if section == "time-zone" else (), guide_address=reverse("work-guide"), **values)
 
 
 @screen

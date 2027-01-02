@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Work's own screens, from the drawings approved on January 1, 2027. Fixture-only routes; see urls.py.
+"""Work's own screens, from the drawings approved on January 1, 2027. See urls.py for the addresses.
 
 Every action is a plain form, so all of it works without scripts. work.js only adds movement and comfort.
 """
@@ -289,6 +289,20 @@ def problem(request, title, text, status, action=None):
     signed_in = request.user.is_authenticated
     return _secure(HttpResponse(_ENGINE.get_template("problem.html").render(Context({
         **_files(request), "title": title, "text": text, "home": reverse("work-yours") if signed_in else reverse("work-sign-in-page"), "action": action or "Go to your work"})), status=status))
+
+
+def _plain(title, text, status, action):
+    """For a request that never reached a screen: it asks nothing about the person, because that may be what failed."""
+    return _secure(HttpResponse(_ENGINE.get_template("problem.html").render(Context({
+        **_files(), "title": title, "text": text, "home": reverse("work-start"), "action": action})), status=status))
+
+
+def nothing_here(request, exception=None):
+    return _plain("There’s nothing here", "It may have been moved or deleted, or you can’t see it.", 404, "Go to your work")
+
+
+def broken(request):
+    return _plain("Work isn’t available right now", "Your work is safe. Try again in a few minutes.", 500, "Try again")
 
 
 def row(entry, today, *, meta="labels", base=""):

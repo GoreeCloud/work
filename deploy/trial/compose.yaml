@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# work.py supplies every variable. No port is published, and nothing here can reach the internet.
+x-locked: &locked
+  user: "${WORK_USER:?}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: {max-size: 2m, max-file: "3"}
+
+x-work: &work
+  <<: *locked
+  image: "${WORK_IMAGE:?}"
+  pull_policy: never
+  environment: &settings
+    WORK_TRIAL: private
+    WORK_HOST: "${WORK_HOST:?}"
+    WORK_SECRETS: /run/work
+    WORK_DATABASE: /run/database
+    WORK_PROXIES: "${WORK_PROXIES:?}"
+    WORK_IDENTITY_ISSUER: "${WORK_IDENTITY_ISSUER:?}"
+    WORK_IDENTITY_CLIENT: "${WORK_IDENTITY_CLIENT:?}"
+    WORK_IDENTITY_ACCOUNT_URL: "${WORK_IDENTITY_ACCOUNT_URL-}"
+    WORK_BIND: "${WORK_ALIAS:?}:8000"
+  tmpfs: ["/tmp:mode=1777,size=64m,noexec,nosuid"]
+  depends_on:
+    database: {condition: service_healthy}
+
+services:
+  database:
+    <<: *locked
+    image: docker.io/library/postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93  # 16.16
+    # No network at all. Work reaches it through a socket in a folder that only these two share.
+    network_mode: none
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets-of-database/admin_password
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --data-checksums --encoding=UTF8
+      PGDATA: /data/pg
+    command: ["-c", "listen_addresses=", "-c", "unix_socket_directories=/var/run/postgresql", "-c", "log_statement=none", "-c", "log_min_error_statement=panic", "-c", "max_connections=40"]
+    volumes:
+      - {type: bind, source: "${WORK_STATE:?}/database", target: /data, bind: {create_host_path: false}}
+      - {type: bind, source: "${WORK_STATE}/socket", target: /var/run/postgresql, bind: {create_host_path: false}}
+      - {type: bind, source: "${WORK_STATE}/secrets-of-database", target: /run/secrets-of-database, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ./database.sh, target: /docker-entrypoint-initdb.d/work.sh, read_only: true, bind: {create_host_path: false}}
+    tmpfs: ["/tmp:mode=1777,size=64m,noexec,nosuid"]
+    shm_size: 128m
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, pg_isready, -q, -d, work]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_interval: 1s
+      start_period: 30s
+
+  web:
+    <<: *work
+    restart: unless-stopped
+    volumes: &files
+      - {type: bind, source: "${WORK_STATE}/secrets", target: /run/work, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${WORK_STATE}/socket", target: /run/database, bind: {create_host_path: false}}
+    networks:
+      # Only the web server joins this one. Work listens here and nowhere else.
+      ingress: {aliases: ["${WORK_ALIAS}"]}
+      # The way to Identity.
+      identity: {}
+    mem_limit: 640m
+    cpus: 1
+    pids_limit: 64
+    healthcheck:
+      test: [CMD, python, -I, -c, "${WORK_HEALTH:?}"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_interval: 2s
+      start_period: 60s
+
+  # Runs one command for the owner, then ends. It has no network.
+  tool:
+    <<: *work
+    profiles: [tool]
+    network_mode: none
+    entrypoint: [python, manage.py]
+    volumes:
+      - {type: bind, source: "${WORK_STATE}/secrets", target: /run/work, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${WORK_STATE}/socket", target: /run/database, bind: {create_host_path: false}}
+      - {type: bind, source: "${WORK_BACKUPS:?}", target: /backups, bind: {create_host_path: false}}
+    mem_limit: 640m
+    pids_limit: 64
+
+networks:
+  ingress:
+    external: true
+    name: "${WORK_INGRESS:?}"
+  identity:
+    external: true
+    name: "${WORK_IDENTITY_NETWORK:?}"

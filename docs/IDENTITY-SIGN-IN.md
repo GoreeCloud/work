@@ -4,20 +4,20 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.4 |
+| Internal revision | rev.5 |
 | External version | 0.1.0 |
-| Last edited | 2027-01-01T23:38:33+00:00 |
+| Last edited | 2027-01-02T12:35:22+00:00 |
 | Location | GoreeCloud/work/docs/IDENTITY-SIGN-IN.md |
 | Format | UTF-8 Markdown |
 
-Work signs people in through GoreeCloud Identity and never sees a password. It follows the [Identity contract](https://github.com/GoreeCloud/identity/blob/main/docs/SIGN-IN-WITH-IDENTITY.md). Everything here runs only with the fixture settings; production settings still refuse to start, and no real issuer or client is configured.
+Work signs people in through GoreeCloud Identity and never sees a password. It follows the [Identity contract](https://github.com/GoreeCloud/identity/blob/main/docs/SIGN-IN-WITH-IDENTITY.md). It runs in the tests and in a [private trial](PRIVATE-TRIAL.md); production settings still refuse to start, and no real issuer or client is in this repository.
 
 ## How it works
 
 | Route | What it does |
 | --- | --- |
-| `GET /fixture/v1/sign-in/` | The page a person sees: sign in, sign out, or why sign-in failed |
-| `GET /fixture/v1/session/` | Says whether someone is signed in and whether sign-in is available, and returns a CSRF token |
+| `GET /sign-in/` | The page a person sees: sign in, sign out, or why sign-in failed |
+| `GET /session/` | Says whether someone is signed in and whether sign-in is available, and returns a CSRF token |
 | `POST …/sign-in/` | Sends the browser to Identity. With `fresh=1`, Identity must ask for credentials again |
 | `GET …/callback/` | Checks Identity's answer and opens a Work session |
 | `POST …/sign-out/` | Ends this Work session. The Identity session stays, so signing in again may not ask for a password |
@@ -51,22 +51,24 @@ Work's own page, built to the drawing the founder approved on December 26, 2026:
 - **Icons:** `/favicon.ico` answers without signing in, so browsers and password managers find it. The page also names an SVG icon, a home-screen icon and a web manifest. The installed name is "Work".
 - **Files:** styles, icons and the Inter font are in `work_web/assets`, with their sources in [IMPORTS](../IMPORTS.md). Styles and icons are checked by hash. Replace them; never edit them.
 
-Work has no other screens yet, so signing in returns to this page.
-
 ## Who can sign in
 
-Signing in never creates an account and never matches by email. An operator links an existing ordinary account to an Identity subject:
+Signing in never creates an account and never matches by email. Whoever runs the server lets each person in, by the ID that Identity gives them:
 
 ```sh
+python manage.py work_identity_admission welcome --name NAME --issuer ISSUER --subject SUBJECT --workspace NAME
+python manage.py work_identity_admission people
 python manage.py work_identity_admission admit --user ACCOUNT_UUID --issuer ISSUER --subject SUBJECT
 python manage.py work_identity_admission revoke --user ACCOUNT_UUID
 ```
 
-Revoking also ends the account's sessions. A linked person gets their own [personal space](PERSONAL-SPACES.md) and still needs membership to see anything shared. Administrator, service and disabled accounts cannot use this route. Two people with the same email in separate Identity Spaces stay separate people.
+`welcome` makes an account without a password or an email address, and `admit` links one that exists already. Revoking also ends the account's sessions. A linked person gets their own [personal space](PERSONAL-SPACES.md) and still needs membership to see anything shared. Administrator, service and disabled accounts cannot use this route. Two people with the same email in separate Identity Spaces stay separate people.
 
 ## Configuration
 
-`WORK_IDENTITY` needs `issuer`, `client_id`, `client_secret` and `redirect_uri`, all HTTPS, and may name a `ca_bundle`. If anything is missing or unsafe, sign-in is off. There is no default issuer. Keep the secret out of the repository.
+`WORK_IDENTITY` needs `issuer`, `client_id`, `redirect_uri` and one of `client_key` or `client_secret`, with HTTPS addresses, and may name a `ca_bundle`. If anything is missing or unsafe, sign-in is off. There is no default issuer.
+
+**Use a key.** `client_key` is a file with Work's own P-256 key that only its owner can read. Work signs a new proof for each sign-in, good once, for less than a minute, and only at this issuer. Identity holds the public half, so there is no shared secret to leak. `work_identity/client_key.py` makes the key in the form Identity registers.
 
 ## Dependency choice
 
