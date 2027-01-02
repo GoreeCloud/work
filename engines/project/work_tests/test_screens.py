@@ -2,11 +2,12 @@
 """Work's own screens, used the way a person's browser uses them without scripts."""
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import StringIO
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from bs4 import BeautifulSoup
@@ -14,8 +15,8 @@ from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
 from django.core.management import CommandError, call_command
 from django.db import OperationalError, connection
 from django.utils import timezone
-from plane.db.models import DEFAULT_STATES, Description, Issue, IssueActivity, IssueAssignee, IssueComment, IssueRelation, Label, Project, ProjectMember, State, User, Workspace, WorkspaceMember
-from work_core import details, projects
+from plane.db.models import DEFAULT_STATES, CycleIssue, Description, Issue, IssueActivity, IssueAssignee, IssueComment, IssueRelation, Label, Project, ProjectMember, State, User, Workspace, WorkspaceMember
+from work_core import details, plans, projects
 from work_core import screens as core
 from work_core.personal import ensure_personal_space
 from work_core.service import _audience, capture, read, read_text
@@ -247,7 +248,7 @@ def test_filter(world):
     world.task("Hers", world.home, assignees=[world.dana.pk], priority="high")
     world.task("Free", world.home, assignees=())
     page, address = world.reader.open(f"projects/{world.home.pk}/", **{"as": "list"}), f"projects/{world.home.pk}/"
-    assert [option.get_text() for option in page.select("[name=who] option")] == ["Any", "Nobody", "Dana", "Sam Example"]
+    assert [option.get_text() for option in page.select("[name=who] option")] == ["Any", "Me", "Nobody", "Dana", "Sam Example"]
     for values, found in (({"who": world.sam.pk}, ["Mine"]), ({"who": "nobody"}, ["Free"]), ({"label": label.id}, ["Mine"]), ({"priority": "high"}, ["Hers"]), ({"who": world.dana.pk, "label": label.id}, []), ({"who": uuid4()}, [])):
         assert titles(world.reader.open(address, **values)) == found, values
     filtered = world.reader.open(address, who=world.sam.pk)
@@ -984,3 +985,198 @@ def test_nothing_in_work_is_about_family(world):
         assert not find.search(r"family(?!:)|dentist|entire life", path.read_text().casefold()), path.name
     assert "Every project, moving forward." in Reader().client.get(ROOT + "sign-in/", secure=True).content.decode()
     assert Reader().client.get(ROOT + "work.webmanifest", secure=True).json()["description"] == "Every project, moving forward."
+
+
+# Cycles, modules and views
+
+@pytest.fixture
+def planned(world):
+    """Two cycles, the first one running now, with three items: one done yesterday, one late, one without a date."""
+    day, home = world.today, world.home
+    first = plans.save_cycle(world.sam, home.pk, "Cycle 1", day - timedelta(days=4), day + timedelta(days=5))
+    second = plans.save_cycle(world.sam, home.pk, "Cycle 2", day + timedelta(days=6), day + timedelta(days=12))
+    done, late, free = world.task("Paint the door", home), world.task("Fix the lamp", home, -1), world.task("Oil the gate", home, assignees=[world.dana.pk])
+    for item in (done, late, free):
+        plans.set_cycle(world.sam, item.id, first)
+    core.finish(world.sam, home.workspace_id, home.pk, done.id, expected_version=done.version)
+    Issue.objects.filter(pk=done.id).update(completed_at=timezone.now() - timedelta(days=1))
+    return SimpleNamespace(first=first, second=second, done=done, late=late, free=free, url=f"projects/{home.pk}/")
+
+
+def test_a_cycle_shows_what_is_in_it_and_how_it_goes(world, planned):
+    world.task("Not in a cycle", world.home)
+    page = world.reader.open(planned.url + "cycles/")
+    assert page.select_one(".plan-head h2").get_text() == "Cycle 1" and "1 of 3 done, 5 days left." in page.select_one(".plan-head p").get_text()
+    assert set(titles_in(page.select_one(".plan-list"))) == {"Paint the door", "Fix the lamp", "Oil the gate"}
+    assert titles_in(page.select_one(".plan-list .phone")) == ["Fix the lamp"] and not page.select(".over")
+    assert page.select_one(".burn")["aria-label"].startswith("3 items at the start, 2 open today") and page.select_one(".b-now").get_text() == "2 open"
+    assert [" ".join(row.get_text(" ").split()) for row in page.select(".team li")] == ["SE Sam Example Sam 1 of 2 done", "D Dana Dana 0 of 1 done"]
+    assert plans.open_by_day(world.sam, world.home.pk, planned.first, world.today, "America/Chicago") == (3, (3, 3, 3, 2, 2))
+    later = world.reader.open(planned.url + f"cycles/{planned.second}/")
+    assert "Nothing in it yet, starts in 6 days." in later.get_text() and not later.select(".burn")
+    # The engine's own list stays as it was, and a part shows up where it was put.
+    part = capture(world.sam, world.home.workspace_id, world.home.pk, uuid4(), "Buy the oil", parent_id=planned.free.id)
+    plans.set_cycle(world.sam, part.id, planned.first)
+    assert "Buy the oil" in titles(world.reader.open(planned.url + "cycles/")) and "Buy the oil" not in titles(world.reader.open(planned.url, **{"as": "list"}))
+
+
+def test_days_of_a_cycle_follow_the_persons_own_clock(world, planned):
+    """Done at 11 at night in Chicago is the next day in UTC, and still counts for that evening."""
+    at = datetime.combine(world.today - timedelta(days=2), datetime.min.time(), ZoneInfo("America/Chicago")).replace(hour=23)
+    Issue.objects.filter(pk=planned.done.id).update(completed_at=at)
+    assert plans.open_by_day(world.sam, world.home.pk, planned.first, world.today, "America/Chicago")[1] == (3, 3, 2, 2, 2)
+    assert plans.open_by_day(world.sam, world.home.pk, planned.first, world.today, "UTC")[1][:4] == (3, 3, 3, 2)
+
+
+def test_making_changing_and_removing_a_cycle(world):
+    url, day = f"projects/{world.home.pk}/cycles/", world.today
+    assert "No cycles yet" in world.reader.open(url).get_text()
+    form = world.reader.open(url, new=1).select_one("#plan form")
+    assert form.select_one("[name=name]")["value"] == "Cycle 1" and form.select_one("[name=start]")["value"] == day.isoformat()
+    made = world.reader.send(form)
+    assert notice(made) is None and world.reader.open(made["Location"]).select_one(".plan-head h2").get_text() == "Cycle 1"
+    following = world.reader.open(url, new=1).select_one("#plan form")
+    assert following.select_one("[name=name]")["value"] == "Cycle 2" and following.select_one("[name=start]")["value"] == (day + timedelta(days=14)).isoformat()
+    assert notice(world.reader.send(following, start=day.isoformat())) == "overlap"
+    for bad in ({"name": " "}, {"end": (day - timedelta(days=1)).isoformat()}, {"start": "soon"}, {"end": (day + timedelta(days=900)).isoformat()}):
+        assert notice(world.reader.send(following, **bad)) == "cycle_days"
+    item = world.task("Stays", world.home)
+    plans.set_cycle(world.sam, item.id, plans.cycles(world.sam, world.home.pk, day)[0].id)
+    sheet = world.reader.open(made["Location"], edit=1).select("#plan form")
+    assert notice(world.reader.send(sheet[0], name="First weeks")) is None and "First weeks" in world.reader.open(url).get_text()
+    assert notice(world.reader.send(sheet[1])) is None and "No cycles yet" in world.reader.open(url).get_text()
+    assert "Stays" in titles(world.reader.open(f"projects/{world.home.pk}/", **{"as": "list"})) and plans.planned(world.sam, item.id)[0] is None
+    assert not CycleIssue.objects.filter(issue_id=item.id).exists(), "nothing invisible holds the item in this project"
+
+
+def test_what_is_open_when_a_cycle_is_over_goes_where_the_person_says(world, planned):
+    day = world.today
+    plans.save_cycle(world.sam, world.home.pk, "Cycle 1", day - timedelta(days=9), day - timedelta(days=1), planned.first)
+    url = planned.url + f"cycles/{planned.first}/"
+    form = world.reader.open(url).select_one(".over")
+    assert "2 items are still open" in form.get_text() and [button.get_text() for button in form.find_all("button")] == ["To Cycle 2", "Out of the cycle"]
+    assert notice(world.reader.send(form, to=planned.second)) is None
+    page = world.reader.open(url)
+    assert titles_in(page.select_one(".plan-list")) == ["Paint the door"] and not page.select(".over")
+    assert set(titles(world.reader.open(planned.url + f"cycles/{planned.second}/"))) == {"Fix the lamp", "Oil the gate"}
+    assert plans.close_cycle(world.sam, world.home.pk, planned.second) == 2 and plans.planned(world.sam, planned.late.id)[0] is None
+    assert "Cycle 1 is over" not in world.reader.open(url).get_text()
+
+
+def test_an_item_is_in_one_cycle_and_in_any_number_of_modules(world, planned):
+    url = planned.url
+    launch, content = (plans.save_module(world.sam, world.home.pk, name) for name in ("Launch", "Content"))
+    panel = world.reader.open(url, task=planned.late.id)
+    choose = next(form for form in panel.select("#task form") if form["action"].endswith("/cycle/"))
+    assert choose.select_one("[aria-current]").get_text().startswith("Cycle 1")
+    for _ in range(2):  # Sent twice, told once.
+        assert notice(world.reader.send(choose, cycle=planned.second)) is None
+    assert plans.planned(world.sam, planned.late.id)[0] == planned.second and CycleIssue.objects.filter(issue_id=planned.late.id).count() == 1
+    pick = next(form for form in panel.select("#task form") if form["action"].endswith("/modules/"))
+    world.reader.send(pick, module=[launch, content])
+    assert plans.planned(world.sam, planned.late.id)[1] == {launch, content}
+    world.reader.send(pick, module=[content])
+    assert plans.planned(world.sam, planned.late.id)[1] == {content}
+    said = world.reader.open(url, task=planned.late.id).select_one(".happened").get_text()
+    for words in ("put this in Cycle 2", "added this to the module Launch", "took this out of the module Launch"):
+        assert said.count(words) == 1
+    assert current(world, planned.late).updated_at == planned.late.version, "a plan does not make anyone's open page stale"
+    # It cannot leave the project while something of this project holds on to it.
+    move = world.reader.open(url, task=planned.late.id, move=1).select_one("#move form")
+    assert notice(world.reader.send(move, project=world.server.pk)) == "stays"
+
+
+def test_modules(world, planned):
+    url = planned.url + "modules/"
+    assert "No modules yet" in world.reader.open(url).get_text()
+    form = world.reader.open(url, new=1).select_one("#plan form")
+    assert notice(world.reader.send(form, name="Launch pages", text="What people see first.", lead=world.dana.pk, due=(world.today - timedelta(days=1)).isoformat())) is None
+    assert notice(world.reader.send(form, name="launch PAGES")) == "name_used"
+    for bad in ({"name": ""}, {"name": "x", "lead": uuid4()}, {"name": "x", "due": "never"}):
+        assert notice(world.reader.send(form, **bad)) == "invalid"
+    module = plans.modules(world.sam, world.home.pk)[0]
+    for item in (planned.done, planned.late):
+        plans.set_modules(world.sam, item.id, [module.id])
+    card = world.reader.open(url).select_one(".modules a")
+    assert "1 of 2 done" in card.get_text() and card.select_one(".late").get_text().startswith("Due Yesterday") and "Dana" in card.get_text()
+    page = world.reader.open(card["href"])
+    assert set(titles(page)) == {"Paint the door", "Fix the lamp"}
+    add = page.select_one("#add form")
+    assert notice(world.reader.send(add, title="Choose a color")) is None, "an item made here belongs here"
+    assert "Choose a color" in titles(world.reader.open(card["href"]))
+    sheet = world.reader.open(card["href"], edit=1).select("#plan form")
+    assert sheet[0].select_one("[name=lead] [selected]").get_text() == "Dana" and notice(world.reader.send(sheet[1])) is None
+    assert "No modules yet" in world.reader.open(url).get_text() and current(world, planned.late).deleted_at is None
+
+
+def test_a_new_item_on_the_page_of_a_cycle_is_in_it(world, planned):
+    form = world.reader.open(planned.url + "cycles/").select_one("#add form")
+    assert notice(world.reader.send(form, title="Sand the floor")) is None
+    assert "Sand the floor" in titles(world.reader.open(planned.url + "cycles/"))
+    # Another project was chosen in the sheet: the cycle of this one means nothing there.
+    assert notice(world.reader.send(form, title="Back up the photos", project=world.server.pk, token=uuid4())) == "added"
+    # A cycle that is gone stops the whole thing, so nothing ends up in the wrong place.
+    plans.remove_cycle(world.sam, world.home.pk, planned.first)
+    assert notice(world.reader.send(form, title="Lost", token=uuid4())) == "invalid" and not Issue.objects.filter(name="Lost").exists()
+
+
+def test_views_keep_a_filter_and_private_ones_stay_private(world, planned):
+    url = planned.url + "views/"
+    label = details.label(world.sam, world.home.workspace_id, world.home.pk, "Garden")
+    filtered = world.reader.open(planned.url, due="late", **{"as": "list"})
+    assert titles(filtered) == ["Fix the lamp"]
+    form = world.reader.open(filtered.find("a", string="Keep this as a view")["href"]).select_one("#plan form")
+    assert form.select_one("[name=due] [selected]")["value"] == "late"
+    assert notice(world.reader.send(form, name="Late")) is None and notice(world.reader.send(form, name="late")) == "name_used"
+    fresh = world.reader.open(url, new=1).select_one("#plan form")
+    assert notice(world.reader.send(fresh, name="Everything")) == "no_filter" and notice(world.reader.send(fresh, name="Odd", label=uuid4())) == "invalid"
+    assert notice(world.reader.send(fresh, name="Mine", who="me", open="1", private="1")) is None and notice(world.reader.send(fresh, name="Garden", label=label.id)) is None
+    page = world.reader.open(url)
+    assert {row.b.get_text(): (row.small.get_text(), row.em.get_text()) for row in page.select(".kept a")} == {
+        "Late": ("Due before today", "1 item"), "Garden": ("Label Garden", "0 items"), "Mine": ("Yours, not done", "1 item")}
+    assert titles(world.reader.open(next(row for row in page.select(".kept a") if row.b.get_text() == "Mine")["href"])) == ["Fix the lamp"]
+    assert {view.name for view in plans.views(world.dana, world.home.pk)} == {"Late", "Garden"}, "nobody sees another person's own view"
+    mine = next(view for view in plans.views(world.sam, world.home.pk) if view.private)
+    with pytest.raises(ObjectDoesNotExist):
+        plans.remove_view(world.dana, world.home.pk, mine.id)
+    assert plans.save_view(world.dana, world.home.pk, "Mine", {"who": "me"}), "and its name is not given away"
+    world.reader.send(next(form for form in page.select(".kept form") if "Late" in form.button["aria-label"]))
+    assert "Late" not in [row.b.get_text() for row in world.reader.open(url).select(".kept a")]
+
+
+@pytest.mark.parametrize("values", [{"stage": "x"}, {"due": "never"}, {"open": "2"}, {"who": "them"}])
+def test_an_unknown_filter_is_refused(world, values):
+    assert world.reader.visit(f"/projects/{world.home.pk}/", **values)[0].status_code == 404
+
+
+def test_filter_by_step_and_date(world):
+    page = world.reader.open(f"projects/{world.home.pk}/", **{"as": "list"})
+    for title, days in (("Late", -1), ("Soon", 6), ("Far", 7), ("Never", None)):
+        world.task(title, world.home, days)
+    steps = {option.get_text(): option["value"] for option in page.select("[name=stage] option")}
+    url = f"projects/{world.home.pk}/"
+    for values, found in (({"due": "week"}, ["Soon"]), ({"due": "none"}, ["Never"]), ({"due": "late"}, ["Late"]), ({"stage": steps["In Progress"]}, []), ({"stage": steps["Backlog"], "due": "late"}, ["Late"])):
+        assert titles(world.reader.open(url, **{"as": "list"}, **values)) == found, values
+
+
+def test_plans_of_others_look_like_nothing(world, planned):
+    day, secret = world.today, world.secret
+    cycle, module = plans.save_cycle(world.dana, secret.pk, "Balloons", day, day), plans.save_module(world.dana, secret.pk, "Cake")
+    view = plans.save_view(world.dana, secret.pk, "Party", {"who": "me"})
+    hidden = world.task("Guest list", secret, person=world.dana)
+    for path in (f"projects/{secret.pk}/cycles/", f"projects/{secret.pk}/cycles/{cycle}/", f"projects/{secret.pk}/modules/", f"projects/{secret.pk}/views/", f"{planned.url}cycles/{cycle}/", f"{planned.url}modules/{module}/", f"projects/{world.inbox.pk}/cycles/"):
+        assert world.reader.visit(ROOT + path)[0].status_code == 404, path
+    form = world.reader.open(planned.url + "cycles/", new=1).select_one("#plan form")
+    for values in ({"go": "uncycle", "id": cycle}, {"go": "unmodule", "id": module}, {"go": "unview", "id": view}, {"go": "close", "id": cycle}, {"go": "close", "id": planned.first, "to": cycle}, {"id": cycle}):
+        assert notice(world.reader.send(form, **values)) == "gone", values
+    for change in (lambda: plans.set_cycle(world.sam, hidden.id, planned.first), lambda: plans.set_cycle(world.sam, planned.late.id, cycle), lambda: plans.set_modules(world.sam, planned.late.id, [module]), lambda: plans.save_cycle(world.sam, secret.pk, "x", day, day)):
+        with pytest.raises(ObjectDoesNotExist):
+            change()
+    assert {row.name for row in plans.cycles(world.dana, secret.pk, day)} == {"Balloons"} and plans.planned(world.sam, planned.late.id) == (planned.first, set())
+
+
+def test_someone_who_can_only_look_plans_nothing(world, planned):
+    ProjectMember.objects.filter(project=world.home, member=world.sam).update(role=5)
+    with pytest.raises(ObjectDoesNotExist):
+        plans.remove_cycle(world.sam, world.home.pk, planned.first)
+    assert world.reader.visit(f"/{planned.url}cycles/")[0].status_code == 404

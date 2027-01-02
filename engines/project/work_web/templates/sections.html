@@ -1,0 +1,2 @@
+{% for section in sections %}{% if section.rows %}<section{% if section.closed %} class="s-closed"{% endif %}>{% if section.name %}<h2{% if section.late %} class="late"{% endif %}>{{ section.name }} <b>{{ section.count }}</b></h2>{% endif %}
+<ul class="rows">{% for row in section.rows %}{% include "row.html" %}{% endfor %}</ul></section>{% endif %}{% endfor %}

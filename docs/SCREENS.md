@@ -11,7 +11,10 @@ Built from the drawings that the founder approved on January 1, 2027. Work is a 
 | Your work | `/your-work/` | Everything open that someone gave to this person, from all projects: late, today, this week, next week, later, without a date |
 | Drafts | `/drafts/` | The person's own notes. Nobody else can see them |
 | Projects | `/projects/` | Every project, how far it is and who can see it |
-| One project | `/projects/ID/` | Its items as a list or as a board, with a filter for person, label and priority |
+| One project | `/projects/ID/` | Its items as a list or as a board, with a filter for person, step, label, priority, due date and what is not done |
+| Cycles | `/projects/ID/cycles/` | The cycle that runs now: how many items are still open each day, who has what, and its items |
+| Modules | `/projects/ID/modules/` | The big parts of a project, who looks after each, and how far it is |
+| Views | `/projects/ID/views/` | Filters that someone kept, with how many items each shows now |
 | New project, its name and picture, its steps | `.../projects/new/`, `.../details/`, `.../steps/` | For people who lead the project |
 | One item | `?task=ID` on any of these | Beside the list on a computer, on its own on a phone or in a narrow window |
 | Search | `/search/` | Names and text of everything the person can see, a number such as WEB-24, and three ready-made lists |
@@ -19,7 +22,7 @@ Built from the drawings that the founder approved on January 1, 2027. Work is a 
 | Settings | `/settings/` | Profile, time zone, look, AI, screenshots, guide and tips, Labs, Support and signing out |
 | No connection | `/offline/` | Shown by the installed app. The same for everyone |
 
-An item has a step, people, a priority, a start and a due date, a size, labels, text, sub-items, links to other items, comments and its history.
+An item has a step, people, a priority, a start and a due date, a size, labels, a cycle, modules, text, sub-items, links to other items, comments and its history.
 
 ## Projects
 
@@ -27,6 +30,15 @@ An item has a step, people, a priority, a start and a due date, a size, labels, 
 - **Steps:** Backlog, To do, In progress, In review and Done. Each project can rename, move, add and remove its own. A step with items in it cannot be removed, and a project keeps one step to begin in and one to finish in.
 - **Who may change a project:** only people who lead it change its name, picture and steps. Everyone in it can change its items.
 - **The board** shows every step in its own column, like a ruled planner page. It shows the newest 30 finished items; the list has all of them. On a computer, a mouse can carry an item to another step. Everywhere else, and without scripts, the item's own step button does the same.
+
+## Cycles, modules and views
+
+- **A cycle** has a first and a last day, and two cycles never share a day. An item is in one cycle at a time. The chart counts the items that are in the cycle now and shows how many of them were still open at the end of each day, by the person's own clock.
+- **When a cycle is over,** its page asks where the open items should go: to the next cycle, or out of it. What is done stays where it was done. Nothing moves by itself.
+- **A module** says what something belongs to, and an item can be in several.
+- **A view** is a filter with a name. Everyone in the project has it, or only the person who kept it. "Me" in a view means whoever looks at it.
+- **Everyone who can change items can plan.** Removing a cycle, a module or a view never removes an item. An item that is in a cycle or a module of one project cannot be moved to another until it leaves it.
+- **New here, not in the drawings:** the forms for a new cycle, module and view, a module's own page, and the question at the end of a cycle. They use the shapes that were approved for other forms.
 
 ## Items
 
@@ -89,4 +101,4 @@ Finishing an item turns its step into a tick, and the row closes. Finishing the 
 
 ## Not there yet
 
-Cycles, modules, saved views and pages come next. Attached files, an inbox for messages, following an item, mentions, intake, calendar, timeline and analytics follow later. So do AI connections, changes made offline, and deleting an item. A real phone and a screen reader were not tried.
+Pages come next. Attached files, an inbox for messages, following an item, mentions, intake, calendar, timeline and analytics follow later. So do AI connections, changes made offline, and deleting an item. A real phone and a screen reader were not tried.
