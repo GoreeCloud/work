@@ -10,10 +10,11 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.utils import timezone
-from plane.db.models import ProjectMember, State, WorkspaceMember
+from plane.db.models import ProjectMember, State, Workspace, WorkspaceMember
 from plane.db.models.state import StateGroup
 
 from .service import _across, _memberships, _person, _scope, edit, read
+from .text import readable
 
 AREAS = ("you", "family", "work")
 CLOSED = (StateGroup.COMPLETED, StateGroup.CANCELLED)
@@ -76,12 +77,13 @@ def local_date(timezone_name, moment=None):
 @transaction.atomic
 def places(actor):
     """Every usable project, the person's own first, with who else can see it."""
-    from work_ledger.models import PersonalSpace, SpaceArea
+    from work_ledger.models import PersonalArea, PersonalSpace, SpaceArea
     _person(actor)
     projects = [row.project for row in _memberships(actor).select_related("project")]
     workspaces = {project.workspace_id for project in projects}
     own = PersonalSpace.objects.filter(user_id=actor.pk).first()
     areas = dict(SpaceArea.objects.filter(workspace_id__in=workspaces).values_list("workspace_id", "area"))
+    areas |= dict(PersonalArea.objects.filter(user_id=actor.pk, workspace_id__in=workspaces).values_list("workspace_id", "area"))
     # The same rule as service._audience, for all projects at once.
     active, private, public = {"is_active": True, "member__is_active": True}, defaultdict(dict), defaultdict(dict)
     for key, person, name in ProjectMember.objects.filter(project_id__in=[p.pk for p in projects], **active).values_list("project_id", "member_id", "member__display_name"):
@@ -181,6 +183,103 @@ def counts(actor, *, timezone_name):
     return items.exclude(state__group__in=CLOSED).order_by().aggregate(
         inbox=Count("id", filter=Q(project_id__in=own, target_date__isnull=True)),
         today=Count("id", filter=Q(target_date__lte=day)), upcoming=Count("id", filter=Q(target_date__gt=day)))
+
+
+@dataclass(frozen=True)
+class Shared:
+    """A workspace as the guide and the settings show it, with everyone else who can see something in it."""
+    id: UUID
+    name: str
+    area: str
+    others: tuple[str, ...]
+
+
+@transaction.atomic
+def shared_spaces(actor):
+    """The person's shared workspaces. Their own space is not in here: it is always "you"."""
+    groups = defaultdict(list)
+    for place in places(actor):
+        if place.area != "you":
+            groups[place.workspace_id].append(place)
+    names = dict(Workspace.objects.filter(pk__in=groups).values_list("pk", "name"))
+    found = [Shared(key, names[key], rows[0].area, tuple(sorted({name for row in rows for name in row.others}, key=str.casefold))) for key, rows in groups.items()]
+    return tuple(sorted(found, key=lambda space: (space.name.casefold(), str(space.id))))
+
+
+@dataclass(frozen=True)
+class Found:
+    entry: Entry
+    finished: date | None
+    title: tuple[tuple[str, bool], ...]  # Pieces of the name, and whether each one matched.
+    notes: tuple[tuple[str, bool], ...]  # The same for a short piece of the notes, or empty.
+
+
+MOST_WORDS = 8
+
+
+def _marked(text, words):
+    """Split text into pieces that matched and pieces that did not. Nothing is added, changed or escaped here."""
+    low, hits = text.lower(), []
+    if len(low) != len(text):  # A few letters grow in lower case, which would move every position after them.
+        low = "".join(ch.lower() if len(ch.lower()) == 1 else ch for ch in text)
+    for word in words:
+        at = low.find(word)
+        while at >= 0:
+            hits.append((at, at + len(word)))
+            at = low.find(word, at + len(word))
+    pieces, end = [], 0
+    for start, stop in sorted(hits):
+        if stop <= end:
+            continue
+        if start > end:
+            pieces.append((text[end:start], False))
+        pieces.append((text[max(start, end):stop], True))
+        end = stop
+    if end < len(text):
+        pieces.append((text[end:], False))
+    return tuple(pieces)
+
+
+def _piece(body, words, around=34):
+    """The part of the notes where a word was found."""
+    text = " ".join(readable(body)[0].split())
+    low = text.lower() if len(text.lower()) == len(text) else text
+    at = min((spot for spot in (low.find(word) for word in words) if spot >= 0), default=None)
+    if at is None:
+        return ()
+    start = max(0, at - around)
+    if start:
+        space = text.find(" ", start, at)
+        start = space + 1 if space >= 0 else start
+    stop = min(len(text), at + around + 40)
+    return _marked(("…" if start else "") + text[start:stop] + ("…" if stop < len(text) else ""), words)
+
+
+@transaction.atomic
+def search(actor, words="", *, kind=None, timezone_name, limit=PAGE):
+    """Look through the names and notes of tasks this person can see now. What was searched for is not kept."""
+    wanted = tuple(dict.fromkeys(word.lower() for word in words.split()))[:MOST_WORDS]
+    known, items = _chosen(actor, None)
+    if kind == "finished":
+        since = datetime.combine(local_date(timezone_name) - timedelta(days=6), time(), ZoneInfo(timezone_name))
+        items = items.filter(state__group=StateGroup.COMPLETED, completed_at__gte=since)
+    elif kind == "no-day":
+        items = items.filter(target_date__isnull=True).exclude(state__group__in=CLOSED)
+    elif kind == "shared":
+        items = items.filter(project_id__in=[place.id for place in known.values() if place.others]).exclude(state__group__in=CLOSED)
+    elif kind is not None or not wanted:
+        raise ValidationError("Nothing to look for")
+    in_name = Q()
+    for word in wanted:
+        items = items.filter(Q(name__icontains=word) | Q(description_stripped__icontains=word))  # The engine keeps the notes as plain words there.
+        in_name &= Q(name__icontains=word)
+    group = Case(When(state__group=StateGroup.COMPLETED, then=Value(1)), When(state__group=StateGroup.CANCELLED, then=Value(2)), default=Value(0), output_field=IntegerField())
+    best = Case(When(in_name, then=Value(0)), default=Value(1), output_field=IntegerField()) if wanted else Value(0)
+    rows = list(items.annotate(_group=group, _best=best).order_by("_group", "_best", "-completed_at", "target_date", _URGENCY, "created_at", "id")[:_page(limit) + 1])
+    shown = rows[:limit]
+    return tuple(Found(entry, local_date(timezone_name, row.completed_at) if row.completed_at else None, _marked(row.name, wanted),
+                       () if all(word in row.name.lower() for word in wanted) else _piece(row.description_html, wanted))
+                 for entry, row in zip(_entries(shown, known), shown)), len(rows) > limit
 
 
 @transaction.atomic

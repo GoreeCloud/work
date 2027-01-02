@@ -1,6 +1,6 @@
 <dialog class="sheet" id="add"{% if add.open %} open{% endif %} aria-labelledby="add-name"><form method="post" action="{{ add.action }}">{% csrf_token %}<input type="hidden" name="token" value="{{ add.token }}"><input type="hidden" name="next" value="{{ here }}">
 <div class="sheet-top"><label id="add-name" for="new-title">New task</label><a class="close" href="{{ add.close }}" data-close aria-label="Close without adding">{{ i.close }}</a></div>
-<input class="title" id="new-title" name="title" maxlength="255" required autocomplete="off" enterkeyhint="done">
+<input class="title" id="new-title" name="title" value="{{ add.title }}" maxlength="255" required autocomplete="off" enterkeyhint="done">
 <div class="chips"><label class="chip"><input type="checkbox" name="today" value="1"{% if add.today %} checked{% endif %}>{{ i.today }}Today</label>
 <label class="chip">{{ i.projects }}<span class="sr">Project</span><select name="project" data-people>{% for item in add.places %}<option value="{{ item.place.id }}" data-people="{{ item.people }}"{% if item.chosen %} selected{% endif %}>{{ item.place.name }}{% if not item.place.inbox %} ({{ item.area }}){% endif %}</option>{% endfor %}</select></label>
 <label class="chip">{{ i.flag }}<span class="sr">Priority</span><select name="priority"><option value="none">Priority</option>{% for value, name in add.priorities %}<option value="{{ value }}">{{ name }}</option>{% endfor %}</select></label>

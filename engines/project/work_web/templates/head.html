@@ -1,0 +1,13 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+{% if look.theme == "auto" %}<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#8FD3F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F2537" media="(prefers-color-scheme: dark)">{% else %}<meta name="color-scheme" content="{{ look.theme }}">
+<meta name="theme-color" content="{% if look.theme == "dark" %}#0F2537{% else %}#8FD3F4{% endif %}">{% endif %}
+<title>{{ page_title }} · Work</title>
+<link rel="icon" href="{{ favicon }}" sizes="32x32">
+<link rel="icon" href="{{ icon }}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{ touch_icon }}">
+<link rel="manifest" href="{{ manifest }}">
+{% for sheet in sheets %}<link rel="stylesheet" href="{{ sheet }}">
+{% endfor %}<script src="{{ script }}" defer></script>

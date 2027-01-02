@@ -52,15 +52,6 @@ def _enabled(scope, limited=error):
     return decorate
 
 
-def _unlogged_query(view):
-    """Hide the callback's query from request logging: it carries the one-time code."""
-    def wrapped(request):
-        request.GET  # Parse before clearing; Django caches the result.
-        request.META["QUERY_STRING"] = ""
-        return view(request)
-    return wrapped
-
-
 def csrf_failure(request, reason=""):
     if pages.wanted(request) and request.user.is_authenticated:
         return SeeOther(reverse("work-today") + "?notice=expired")
@@ -116,7 +107,7 @@ def sign_in(request):
         return error(request, "identity_unavailable", 503)
 
 
-@_unlogged_query
+@pages.unlogged_query  # It carries the one-time code.
 @_enabled("callback")
 @require_GET
 def callback(request):

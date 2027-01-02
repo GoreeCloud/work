@@ -23,16 +23,18 @@ from django.utils.safestring import mark_safe
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST, require_safe
+from work_core import preferences as own
 from work_core import screens as core
 from work_core.limits import RateLimited, hit
 from work_core.service import (AudienceConfirmationRequired, CaptureConflict, EditConflict, PromotionBlocked, TextNotEditable,
                                capture, edit, promote, read_text)
 
-from . import pages
+from . import look, pages
 
 _ENGINE = Engine(dirs=[pages._HERE / "templates"])
-SCREENS = ("work-today", "work-inbox", "work-upcoming", "work-projects", "work-project")
-KEPT = ("show", "day", "shown")  # What an address may carry back after a form.
+SCREENS = ("work-today", "work-inbox", "work-upcoming", "work-projects", "work-project", "work-search")
+KEPT = ("show", "day", "shown", "q", "find")  # What an address may carry back after a form.
+LONGEST_SEARCH = 100
 PRIORITIES = (("urgent", "Urgent"), ("high", "High"), ("medium", "Medium"), ("low", "Low"), ("none", "Normal"))
 AREAS = {"you": "You", "family": "Family", "work": "Work"}
 # Only fixed messages: the address can choose one, but can never supply its words.
@@ -48,12 +50,21 @@ NOTICES = {
     "to_inbox": "Added to your Inbox.",
     "no_day": "Added. It has no day yet, so you find it in its project.",
 }
+TIPS = ({"title": "Think of something?", "text": "Write it down here. Without a day it waits in your Inbox."},
+        {"title": "Done? Tick it.", "text": "Each tick fills the next piece of your day at the top."},
+        {"title": "Only family for now?", "text": "Press a tab to see just that part of your life."})
 _ICON = {
     "inbox": '<path d="M4 13l2.500-8h11L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 13h5a3 3 0 0 0 6 0h5"/>',
     "today": '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M8.500 13.500l2.500 2.500 4.500-5"/>',
     "upcoming": '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M8 14h3M13 14h3M8 17h3"/>',
     "projects": '<path d="M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 8h4M3 12h4M3 16h4M11 9h5M11 13h5"/>',
-    "plus": '<path d="M12 5v14M5 12h14"/>', "back": '<path d="M15 5l-7 7 7 7"/>', "next": '<path d="M9 5l7 7-7 7"/>', "close": '<path d="M6 6l12 12M18 6L6 18"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>', "find": '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', "clock": '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+    "look": '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M12 8h6.500M12 12h8M12 16h6.500"/>', "ai": '<path d="M12 4l1.800 5.200L19 11l-5.200 1.800L12 18l-1.800-5.200L5 11l5.200-1.800zM18.500 16v4M16.500 18h4"/>',
+    "shot": '<path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="3"/>', "guide": '<path d="M5 4h14v11l-5 5H5zM19 15h-5v5"/>',
+    "labs": '<path d="M9 4h6M10 4v6l-5 8a1.500 1.500 0 0 0 1.300 2.200h11.400A1.500 1.500 0 0 0 19 18l-5-8V4M7.800 15h8.400"/>', "help": '<circle cx="12" cy="12" r="8"/><path d="M9.800 9.700a2.300 2.300 0 1 1 3.200 2.200c-.7.300-1 .8-1 1.600M12 16.200h.01"/>',
+    "out": '<path d="M14 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M11 12h9M17 8.500l3.500 3.500-3.500 3.500"/>', "warn": '<path d="M12 5l8 14H4zM12 10v4M12 16.500h.01"/>', "info": '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>',
+    "book": '<path d="M5 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H5zM19 5h-4a2 2 0 0 0-2 2"/><path d="M19 5v12h-4a2 2 0 0 0-2 2"/>', "sliders": '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    "back": '<path d="M15 5l-7 7 7 7"/>', "next": '<path d="M9 5l7 7-7 7"/>', "close": '<path d="M6 6l12 12M18 6L6 18"/>',
     "flag": '<path d="M6 21V4h11l-2.500 4L17 12H6"/>', "notes": '<path d="M5 6h14M5 11h14M5 16h8"/>', "status": '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
     "people": '<circle cx="9" cy="9" r="3"/><path d="M3.500 19a5.500 5.500 0 0 1 11 0M16 6.500a3 3 0 0 1 0 5.500M17.500 14.500a5.500 5.500 0 0 1 3 4.500"/>',
     "lock": '<rect x="5" y="11" width="14" height="9" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
@@ -165,7 +176,7 @@ def back(raw):
     if not known:
         return reverse("work-today"), {}
     query = QueryDict(parts.query)
-    return parts.path, {key: query[key][:40] for key in (*KEPT, "task") if query.get(key)}
+    return parts.path, {key: query[key][:LONGEST_SEARCH if key == "q" else 40] for key in (*KEPT, "task") if query.get(key)}
 
 
 def answer(request, notice=None, **changes):
@@ -174,8 +185,8 @@ def answer(request, notice=None, **changes):
 
 
 def zone(request):
-    """The browser's own time zone when it told us, else the one in the account."""
-    for name in (request.COOKIES.get("work_tz", ""), request.user.user_timezone):
+    """The one the person chose, else the browser's own when it told us, else the one in the account."""
+    for name in (request.work.time_zone, request.COOKIES.get("work_tz", ""), request.user.user_timezone):
         if name in available_timezones():
             return name
     return "UTC"
@@ -198,8 +209,9 @@ def _secure(response, scripts=True):
     return response
 
 
-def _files():
-    return {"sheets": [pages.asset_url(name) for name in (*pages.GC_UI, "work.css", "screens.css")], "script": pages.asset_url("work.js"),
+def _files(request=None):
+    """What every page needs. Without a request, the page is the same for everyone and follows the device."""
+    return {"look": look.read(request) if request else look.Look(), "sheets": [pages.asset_url(name) for name in (*pages.GC_UI, "work.css", "screens.css")], "script": pages.asset_url("work.js"),
             "icon": pages.asset_url("app-icon.svg"), "touch_icon": pages.asset_url("icon-192.png"), "favicon": reverse("work-favicon"),
             "manifest": reverse("work-manifest"), "worker": reverse("work-worker"), "scope": pages.scope(), "i": ICONS, "tick": TICK}
 
@@ -207,7 +219,7 @@ def _files():
 def problem(request, title, text, status, action=None):
     signed_in = request.user.is_authenticated
     return _secure(HttpResponse(_ENGINE.get_template("problem.html").render(Context({
-        **_files(), "title": title, "text": text, "home": reverse("work-today") if signed_in else reverse("work-sign-in-page"), "action": action or "Go to Today"})), status=status))
+        **_files(request), "title": title, "text": text, "home": reverse("work-today") if signed_in else reverse("work-sign-in-page"), "action": action or "Go to Today"})), status=status))
 
 
 def row(entry, today, *, meta="place", due=True, base=""):
@@ -223,6 +235,15 @@ def segments(done, total, most):
         return [at < done for at in range(total)]
     filled = done * most // total
     return [at < filled for at in range(most)]
+
+
+def _tip(request, kind, tabs, **values):
+    """The next tip, on Today only, and only when the thing it points at is on the page."""
+    at, sections = request.work.next_tip, values.get("sections", ())
+    if kind != "today" or not request.work.tips_on or not request.work.guide_ended_at or any(name in request.GET for name in ("task", "add", "notice")):
+        return None
+    there = {1: True, 2: any(section["rows"] and section.get("key") != "done" for section in sections), 3: bool(tabs)}.get(at)
+    return {"number": at, "total": own.TIPS, "area": ("you", "work", "family")[at - 1], "last": at == own.TIPS, "action": reverse("work-tips"), **TIPS[at - 1]} if there else None
 
 
 def _task_panel(request, zone_name, today, path, kept, known):
@@ -262,14 +283,15 @@ def show(request, kind, title, *, sub="", area=None, preset=None, due_today=Fals
         if not place.inbox:
             count = progress.get(place.id, core.Progress(0, 0))
             left.setdefault(place.area, []).append({"place": place, "mark": MARKS[place.area], "left": count.total - count.done, "url": reverse("work-project", args=[place.id]), "current": kind == "project" and place.id == preset})
-    context = {**_files(), "kind": kind, "title": title, "sub": sub, "zone": zone_name, "here": link(path, **kept), "here_task": link(path, **kept, task=request.GET.get("task")),
+    tabs = [{"key": key or "all", "label": AREAS.get(key, "All"), "url": link(path, show=key), "current": key == area} for key in (None, *shown_areas)] if len(shown_areas) > 1 else []
+    context = {**_files(request), "kind": kind, "title": title, "sub": sub, "zone": "" if request.work.time_zone else zone_name, "tip": _tip(request, kind, tabs, **values), "find": reverse("work-search"), "here": link(path, **kept), "here_task": link(path, **kept, task=request.GET.get("task")),
                "notice": NOTICES.get(request.GET.get("notice", "")), "csrf_token": get_token(request), "panel": panel, "sheet": sheet,
                "nav": [{"key": key, "label": label, "url": reverse(f"work-{key}"), "count": counts.get(key), "icon": ICONS[key], "current": kind == key or (kind == "project" and key == "projects")}
                        for key, label in (("inbox", "Inbox"), ("today", "Today"), ("upcoming", "Upcoming"), ("projects", "Projects"))],
-               "groups": [(AREAS[name], left[name]) for name in AREAS if name in left], "account": reverse("work-sign-in-page"),
+               "groups": [(AREAS[name], left[name]) for name in AREAS if name in left], "account": reverse("work-settings"),
                "person": request.user.display_name or request.user.email, "initials": "".join(word[0] for word in (request.user.display_name or request.user.email).split()[:2]).upper(),
-               "tabs": [{"key": key or "all", "label": AREAS.get(key, "All"), "url": link(path, show=key), "current": key == area} for key in (None, *shown_areas)] if len(shown_areas) > 1 else [],
-               "add": {"open": "add" in request.GET, "url": link(path, **kept, add=1), "close": link(path, **kept), "action": reverse("work-add"), "token": uuid4(), "today": due_today, "priorities": PRIORITIES[:4],
+               "tabs": tabs,
+               "add": {"open": "add" in request.GET, "url": link(path, **kept, add=1), "close": link(path, **kept), "action": reverse("work-add"), "token": uuid4(), "today": due_today, "title": request.GET.get("q", "")[:LONGEST_SEARCH] if kind == "search" else "", "priorities": PRIORITIES[:4],
                        "places": [{"place": place, "area": AREAS[place.area], "people": people(place.others), "chosen": place.id == chosen} for place in known]}, **values}
     return _secure(HttpResponse(_ENGINE.get_template("screen.html").render(Context(context)), status=status))
 
@@ -284,6 +306,7 @@ def screen(view):
             if not request.user.is_authenticated:
                 return SeeOther(reverse("work-sign-in-page"))
             hit("read" if request.method in ("GET", "HEAD") else "write", request.user.pk)
+            request.work = own.preference(request.user)
             return view(request, **kwargs)
         except RateLimited as reached:
             response = problem(request, "Too many tries", "Wait a minute, then try again.", 429, "Try again") if request.method != "POST" else answer(request, "slow")
@@ -293,7 +316,7 @@ def screen(view):
             return problem(request, "There’s nothing here", "It may have been moved or deleted, or you can’t see it.", 404)
         except OperationalError:
             return _secure(HttpResponse(_ENGINE.get_template("problem.html").render(Context({
-                **_files(), "title": "Work isn’t available right now", "text": "Your tasks are safe. Try again in a few minutes.", "home": request.path if request.method != "POST" else reverse("work-today"), "action": "Try again"})), status=503))
+                **_files(request), "title": "Work isn’t available right now", "text": "Your tasks are safe. Try again in a few minutes.", "home": request.path if request.method != "POST" else reverse("work-today"), "action": "Try again"})), status=503))
     return never_cache(wrapped)
 
 
@@ -302,13 +325,15 @@ def screen(view):
 @screen
 @require_safe
 def today(request):
+    if request.work.guide_ended_at is None:
+        return SeeOther(reverse("work-guide"))
     area = request.GET.get("show") or None
     data = core.today(request.user, timezone_name=zone(request), area=area)
     base = link(request.path, **here(request), task="") + ("&" if area else "?") + "task="
     late, due, done = ([row(entry, data.date, base=base, due=name == "late") for entry in rows] for name, rows in (("late", data.overdue), ("due", data.due), ("done", data.done)))
     finished, total = len(done), len(late) + len(due) + len(done)
     return show(request, "today", "Today", sub=long_day(data.date), area=area, due_today=True, bar=segments(finished, total, 12), finished=finished, total=total, more=data.more,
-                sections=[{"name": "Overdue", "rows": late, "late": True, "count": len(late)}, {"name": "Today", "rows": due, "count": len(due)}, {"name": "Done", "rows": done, "count": len(done), "key": "done"}],
+                sections=[{"name": "Overdue", "rows": late, "late": True, "count": len(late)}, {"name": "Today", "rows": due, "count": len(due), "key": "due"}, {"name": "Done", "rows": done, "count": len(done), "key": "done"}],
                 quiet=not late and not due, following=data.following and {"title": data.following.title, "day": near(data.following.due, data.date)})
 
 
@@ -378,6 +403,35 @@ def project(request, project_id):
     count = core.progress(request.user).get(place.id, core.Progress(0, 0))
     return show(request, "project", place.name, sub=people(place.others) + (f". {count.done} of {count.total} done" if count.total else ""), alone=not place.others, title_mark=MARKS[place.area], preset=place.id, sections=sections,
                 quiet=not entries, up=reverse("work-projects"), more_url=link(request.path, shown=min(shown + 100, 1000)) if more and shown < 1000 else "", more=more and shown >= 1000)
+
+
+LISTS = {"finished": "Finished this week", "no-day": "Without a day", "shared": "Shared with others"}
+
+
+def found_day(found, today):
+    """Saturday, March 3 or nothing: when a found task is due, or when it was finished."""
+    day = found.finished if found.entry.done else found.entry.due
+    if day is None:
+        return ""
+    away = (day - today).days
+    return {-1: "Yesterday", 0: "Today", 1: "Tomorrow"}.get(away) or (f"{day:%A}" if 1 < away < 7 and not found.entry.done else f"{day:%B} {day.day}" + (f", {day.year}" if day.year != today.year else ""))
+
+
+@screen
+@require_safe
+def search(request):
+    words, kind = request.GET.get("q", "").replace("\0", "")[:LONGEST_SEARCH].strip(), request.GET.get("find") or None
+    if kind not in (None, *LISTS):
+        raise ValidationError("Unknown list")
+    day, sections, more = core.local_date(zone(request)), [], False
+    if words or kind:
+        entries, more = core.search(request.user, words, kind=kind, timezone_name=zone(request))
+        base = link(request.path, **here(request)) + "&task="
+        for group, rows in groupby(entries, key=lambda found: "Done" if found.entry.done else "Cancelled" if found.entry.group == "cancelled" else "Open"):
+            rows = [{**row(found.entry, day, base=base, due=False), "pieces": found.title, "notes": found.notes, "when": found_day(found, day)} for found in rows]
+            sections.append({"name": LISTS[kind] if kind and not words else group, "rows": rows, "count": len(rows)})
+    return show(request, "search", "Search", sections=sections, more=more, words=words, asked=bool(words or kind), quiet=bool(words or kind) and not sections, list_name=LISTS.get(kind, ""),
+                lists=[{"label": label, "url": link(request.path, find=key), "icon": ICONS[icon]} for (key, label), icon in zip(LISTS.items(), ("clock", "upcoming", "people"))])
 
 
 @require_safe

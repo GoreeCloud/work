@@ -2,7 +2,7 @@
 
 Status: test fixture only. Nothing is deployed, and production settings still refuse to start.
 
-Built from the drawings that the founder approved on December 26, 2026.
+Built from the drawings that the founder approved on December 26, 2026, and on January 1, 2027.
 
 ## What there is
 
@@ -14,6 +14,9 @@ Built from the drawings that the founder approved on December 26, 2026.
 | Projects | `/fixture/v1/projects/` | Every project, how far it is and who can see it |
 | One project | `/fixture/v1/projects/ID/` | Its tasks, grouped by status |
 | One task | `?task=ID` on any of these | Beside the list on a computer, on its own on a phone |
+| Search | `/fixture/v1/search/` | Names and notes of tasks the person can see, and three ready-made lists |
+| Setup guide | `/fixture/v1/guide/` | Four steps, shown on the first visit |
+| Settings | `/fixture/v1/settings/` | Profile, time zone, Family and Work, look, AI, screenshots, guide and tips, Labs, Support and signing out |
 | No connection | `/fixture/v1/offline/` | Shown by the installed app. The same for everyone |
 
 People can add a task, finish it and open it again, change its status, day, priority, name and notes, tick a step in the notes, and move it to another project.
@@ -44,10 +47,43 @@ python manage.py work_space_area WORKSPACE_ID family
 
 This changes only the color and the tab. It changes nobody's access.
 
+Each person can sort shared spaces differently in the guide or in the settings. That answer counts for them alone and outranks the operator's.
+
+## Setup guide and tips
+
+- **The guide opens on the first visit to Today.** It can be skipped, goes on where it stopped, and can be opened again from the settings without locking anyone out.
+- **Nothing typed is lost.** First tasks are saved whichever way the person leaves the step, and sending the same page twice adds nothing twice.
+- **The last step** offers to install Work where the browser supports it, and otherwise explains the browser's own menu.
+- **Three tips** follow on Today, one at a time, each only when its control is on the page. The control keeps working. A tap beside it puts the tip away until the next visit. Without scripts, a tip is a plain note with the same buttons.
+
+## Search
+
+Every word must be in the name or the notes. Work does not keep what was searched for and leaves it out of its own request log. The words are in the page's address, so a reverse proxy in front of Work must leave the query of this page out of its logs, as it must for the sign-in callback.
+
+## Settings
+
+- **Look** is kept in the `work_look` cookie, one choice for each device. Everything else is kept with the account.
+- **AI** says that Work has no AI features yet. Connecting a server or a key comes with the first feature that uses it, so that no unused secret is stored.
+- **Screenshots** is saved for the later phone app. A browser cannot block them, and the page says so.
+- **Profile** shows name and email address. With `WORK_IDENTITY_ACCOUNT_URL` set, it links to the page where the person changes them.
+- **Labs** has nothing to try yet, and says so.
+
+## Problem reports
+
+A person sees the whole report before it is sent. Technical details can be left out. Reports stay in Work's database, and no page shows them. Only someone with access to the server can read them:
+
+```sh
+python manage.py work_reports list
+python manage.py work_reports show REPORT_ID
+python manage.py work_reports delete REPORT_ID
+```
+
+Reports stay until they are deleted, and they are part of every backup. A person can send five an hour. Security problems go to the private form of GoreeCloud Support instead.
+
 ## Movement
 
 Finishing a task sends its tick up into the day bar. Finishing the last one drops the pieces into the planner. The request leaves first, so the movement never holds it back. With "reduce motion" switched on, nothing moves.
 
 ## Not there yet
 
-Search, a day picker of its own, the calendar and board, the setup wizard and tips, settings, and tasks that can be changed offline. A real phone and a screen reader were not tried.
+A day picker of its own, the calendar and board, AI connections, and tasks that can be changed offline. A real phone and a screen reader were not tried.

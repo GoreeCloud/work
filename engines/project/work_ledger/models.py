@@ -108,3 +108,43 @@ class ImportedRecord(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["workspace_id", "path"], name="work_import_path_unique")]
+
+
+class Preference(models.Model):
+    """What one person chose for themselves. How Work looks is kept in the browser instead, one choice per device."""
+
+    class Screenshots(models.TextChoices):
+        BLOCK = "block"
+        UNTIL_LEAVING = "leave"
+        ALWAYS = "always"
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, primary_key=True,
+                                related_name="work_preference")
+    guide_step = models.PositiveSmallIntegerField(default=1)
+    guide_ended_at = models.DateTimeField(null=True)
+    next_tip = models.PositiveSmallIntegerField(default=1)  # One past the last tip means: seen them all.
+    tips_on = models.BooleanField(default=True)
+    time_zone = models.CharField(max_length=64, blank=True)  # Blank follows the device.
+    screenshots = models.CharField(max_length=6, choices=Screenshots.choices, default=Screenshots.ALWAYS)
+
+
+class PersonalArea(models.Model):
+    """One person's own answer to "family or work?" for a shared workspace. It outranks SpaceArea, for them alone."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE, related_name="+")
+    area = models.CharField(max_length=6, choices=SpaceArea.Area.choices)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "workspace"], name="work_personal_area_unique")]
+
+
+class ProblemReport(models.Model):
+    """What a person wrote about a fault. Only the operator's command reads it; no address in Work does."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    wrong = models.CharField(max_length=200)
+    before = models.TextField(max_length=4000, blank=True)
+    details = models.JSONField(default=dict)  # Version, browser and screen size, or nothing at all.
+    created_at = models.DateTimeField(auto_now_add=True)

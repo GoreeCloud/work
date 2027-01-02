@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 WORK, IDENTITY = "https://127.0.0.1:18444", "https://localhost:18443"
 PAGE = WORK + "/fixture/v1/sign-in/"
 TODAY = WORK + "/fixture/v1/today/"
+GUIDE = TODAY.replace("today", "guide")
 ENGINE = os.environ.get("WORK_BROWSER", "chromium")
 SHOTS = os.environ.get("WORK_BROWSER_SHOTS")
 
@@ -80,16 +81,61 @@ class Run:
         self.arrive()
 
     def arrive(self):
-        """Signing in ends on Today; the account page is one press away."""
-        self.page.wait_for_url(TODAY)
-        self.heading("Today")
-        self.page.get_by_role("link", name="Your account").first.click()
-        self.page.wait_for_url(PAGE)
+        """A first visit ends on the setup guide. The account page is always there."""
+        self.page.wait_for_url(GUIDE)
+        self.heading("Welcome to Work, Sam")
+        self.page.goto(PAGE)
         self.heading("You’re signed in")
+
+    def guide(self):
+        """The setup guide with the keyboard alone, then left where it can be picked up again."""
+        page = self.page
+        page.wait_for_url(GUIDE)
+        self.heading("Welcome to Work, Sam")
+        self.button("Set up Work").press("Enter")
+        self.heading("What belongs where?")
+        page.reload()
+        self.heading("What belongs where?")
+        page.locator(".g-go .btn").click()
+        self.heading("What’s on your mind?")
+        first = page.locator("[name=thing1]")
+        first.fill("Call the dentist")
+        first.press("Enter")
+        expect(page.locator("[name=thing2]")).to_be_focused()
+        self.shot("guide-things")
+        page.locator("[name=thing2]").press("Enter")
+        self.heading("Keep Work close")
+        page.locator("#install").click()
+        page.wait_for_url(TODAY)
+
+    def first_tip(self):
+        """A tip stays clear of its control, a tap beside it only puts it away, and using the control counts as seen."""
+        page, tip = self.page, self.page.locator("#tip")
+        expect(tip).to_contain_text("Think of something?")
+        page.wait_for_timeout(600)  # It has slid in.
+        ring, card, add = page.locator(".spot").bounding_box(), tip.bounding_box(), page.locator(".dock .add").bounding_box()
+        assert ring["x"] <= add["x"] and ring["y"] <= add["y"] and ring["x"] + ring["width"] >= add["x"] + add["width"], "the ring is not around the button"
+        assert card["y"] + card["height"] <= ring["y"] and card["x"] >= 0 and card["y"] >= 0, "the tip covers its own control"
+        self.shot("tip")
+        page.locator(".dock li a").first.click()
+        expect(tip).to_have_count(0)
+        assert page.url == TODAY, "a tap beside the tip opened something"
+        page.reload()
+        page.locator(".dock .add").click()
+        expect(tip).to_have_count(0)
+        page.wait_for_timeout(500)
+        assert page.evaluate("document.activeElement.id") == "new-title", "the new task is not ready to type"
+        page.reload()
+        expect(page.get_by_text("Nothing planned for today")).to_be_visible()
+        expect(tip).to_have_count(0)  # The next tip waits for a task to tick.
 
     def add(self, title):
         page = self.page
-        page.get_by_role("link", name="Add a task").locator("visible=true").first.click()
+        # The phone flow uses the bottom dock, not its desktop-only counterpart.
+        add = page.get_by_role("navigation", name="Main, at the bottom").get_by_role("link", name="Add a task", exact=True)
+        expect(page.locator(".top-line .add.wide")).to_be_hidden()
+        expect(add).to_be_visible()
+        add.click()
         expect(page.locator("#new-title")).to_be_focused()
         page.keyboard.type(title)
         page.keyboard.press("Enter")
@@ -102,10 +148,14 @@ class Run:
         page.goto(PAGE)
         self.button("Sign in with Identity").click()
         self.password()
-        page.wait_for_url(TODAY)
+        self.guide()
         expect(page.get_by_text("Nothing planned for today")).to_be_visible()
-        self.add("Water the plants")
-        self.add("Buy candles")
+        self.first_tip()
+        for title in ("Water the plants", "Buy candles"):
+            self.add(title)
+            expect(page.locator("#tip")).to_contain_text("Done? Tick it.")  # Now there is something to tick.
+            page.keyboard.press("Escape")
+            expect(page.locator("#tip")).to_have_count(0)
         for done, title in ((1, "Water the plants"), (2, "Buy candles")):
             page.get_by_role("button", name=f"Finish: {title}").click()
             expect(page.locator(".bar b")).to_have_text(f"{done} of 2")
@@ -115,7 +165,7 @@ class Run:
         page.get_by_role("button", name="Open again: Buy candles").click()
         expect(page.locator(".bar b")).to_have_text("1 of 2")
         page.get_by_role("link", name="Buy candles").click()
-        page.get_by_label("Priority").locator("visible=true").first.select_option("high")
+        page.locator(".facts [name=priority]").select_option("high")
         expect(page.locator(".facts")).to_be_visible()
         page.get_by_role("link", name="Back to the list").click()
         expect(page.get_by_text("High priority")).to_have_count(1)
@@ -133,7 +183,9 @@ class Run:
         self.heading("You’re offline")
         assert "Buy candles" not in page.content(), "a private task was kept on the device"
         self.shot("offline")
-        self.context.set_offline(False)  # The offline page notices and opens Today again by itself.
+        # The device says it is connected, but the first try still fails, as on a phone that has just found its network.
+        self.context.route("**/worker.js", lambda route: route.abort(), times=1)
+        self.context.set_offline(False)  # The offline page keeps asking and opens Today again by itself.
         expect(page.get_by_role("button", name="Finish: Buy candles")).to_be_visible()
         self.problems = [text for text in self.problems if "ERR_INTERNET_DISCONNECTED" not in text and "ERR_FAILED" not in text]
 
