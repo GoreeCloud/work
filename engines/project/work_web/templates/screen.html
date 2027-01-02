@@ -2,39 +2,43 @@
 <html lang="en" data-gc-theme="{{ look.theme }}"{% if not look.glass %} data-solid{% endif %}{% if not look.movement %} data-still{% endif %}>
 <head>
 {% if panel %}{% include "head.html" with page_title=panel.entry.title %}{% elif section_title %}{% include "head.html" with page_title=section_title %}{% else %}{% include "head.html" with page_title=title %}{% endif %}</head>
-<body class="gc-app work-app{% if panel or section %} has-task{% endif %} k-{{ kind }}" data-kind="{{ kind }}" data-zone="{{ zone }}" data-worker="{{ worker }}" data-scope="{{ scope }}">
+<body class="gc-app work-app{% if panel or section %} has-task{% endif %}{% if beside %} has-beside{% endif %}{% if board %} is-board{% endif %} k-{{ kind }}" data-kind="{{ kind }}" data-zone="{{ zone }}" data-worker="{{ worker }}" data-scope="{{ scope }}">
 <a class="skip" href="#{% if section %}task">Skip to this setting{% else %}list">Skip to the list{% endif %}</a>
 {% if tip %}{% include "tip.html" %}{% endif %}<header class="side">
 <p class="side-name"><img src="{{ icon }}" alt="" width="38" height="38">Work</p>
 <nav aria-label="Main">
-<ul class="places">{% for item in nav %}<li class="p-{{ item.key }}"><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.icon }}<span>{{ item.label }}</span>{% if item.count %}<b>{{ item.count }}<span class="sr"> open</span></b>{% endif %}</a></li>{% endfor %}</ul>
-<div class="side-groups">{% for name, rows in groups %}<h2>{{ name }}</h2><ul>{% for item in rows %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.mark }}<span>{{ item.place.name }}</span>{% if item.left %}<b>{{ item.left }}<span class="sr"> open</span></b>{% endif %}</a></li>{% endfor %}</ul>{% endfor %}</div>
+<ul class="places">{% for item in nav %}<li class="p-{{ item.key }}"><a href="{{ item.url }}"{% if kind == item.key %} aria-current="page"{% endif %}>{{ item.icon }}<span>{{ item.label }}</span>{% if item.count %}<b>{{ item.count }}<span class="sr"> open</span></b>{% endif %}</a></li>{% endfor %}</ul>
+<h2><a href="{{ nav.2.url }}"{% if kind == "projects" %} aria-current="page"{% endif %}>Projects</a><a class="side-new" href="{{ new_project }}" aria-label="New project">{{ i.plus }}</a></h2>
+<ul class="side-groups">{% for item in side_places %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{% include "picture.html" with picture=item.picture %}<span>{{ item.place.name }}</span></a></li>{% endfor %}</ul>
 </nav>
-<a class="side-me" href="{{ account }}"><span class="me" aria-hidden="true">{{ initials }}</span><span class="who-me">{{ person }}<span class="sr">, settings</span></span>{{ i.sliders }}</a>
+<a class="side-me" href="{{ account }}"><span class="me" aria-hidden="true">{{ me.initials }}</span><span class="who-me">{{ person }}<span class="sr">, settings</span></span>{{ i.sliders }}</a>
 </header>
-<{% if section %}div{% else %}main{% endif %} id="list" class="list" tabindex="-1">
-{% if kind == "search" %}{% include "search.html" %}{% elif kind == "settings" %}{% include "settings.html" %}{% else %}<div class="top">
-{% if up %}<a class="back" href="{{ up }}" aria-label="Back to Projects">{{ i.back }}</a>{% endif %}
-<div class="top-line"><div><h1>{{ title_mark }}{{ title }}</h1>{% if sub %}<p>{% if kind == "project" %}{% if alone %}{{ i.lock }}{% else %}{{ i.people }}{% endif %}{% endif %}<span>{{ sub }}{% if kind == "today" and total %}<span class="wide">. {{ finished }} of {{ total }} done</span>{% endif %}</span></p>{% endif %}</div>
-<a class="find" href="{{ find }}" aria-label="Search">{{ i.find }}</a><a class="me phone" href="{{ account }}" ><span aria-hidden="true">{{ initials }}</span><span class="sr">Settings</span></a><a class="add wide" href="{{ add.url }}" data-add>{{ i.plus }}Add a task</a></div>
-{% if kind == "today" and total %}<div class="bar" role="img" aria-label="{{ finished }} of {{ total }} done today">{% for on in bar %}<i{% if on %} class="on"{% endif %}></i>{% endfor %}<b>{{ finished }} of {{ total }}</b></div>{% endif %}
-{% if days %}<ul class="days">{% for day in days %}<li><a href="{{ day.url }}"{% if day.current %} aria-current="date"{% endif %}><span aria-hidden="true">{{ day.name }}</span><b aria-hidden="true">{{ day.number }}</b><span class="dots" aria-hidden="true">{% for area in day.areas %}<i class="d-{{ area }}"></i>{% endfor %}</span><span class="sr">{{ day.long }}{% if day.said %}, tasks for {{ day.said }}{% endif %}</span></a></li>{% endfor %}</ul>{% endif %}
-{% if kind == "today" and tabs %}<nav class="tabs" aria-label="Show">{% for tab in tabs %}<a class="t-{{ tab.key }}" href="{{ tab.url }}"{% if tab.current %} aria-current="true"{% endif %}>{{ tab.label }}</a>{% endfor %}</nav>{% endif %}
-</div>{% endif %}
-<p class="strip" role="status" id="offline" hidden>{{ i.off }}<span>You’re offline. This list is from <time></time>.</span></p>
+<{% if section or panel %}div{% else %}main{% endif %} id="list" class="list" tabindex="-1">
+{% if kind == "search" %}{% include "search.html" %}{% elif kind == "settings" %}{% include "settings.html" %}{% elif kind == "project" %}<div class="top of-project"><div class="top-line"><a class="back phone" href="{{ up }}" aria-label="All projects">{{ i.back }}</a>{% include "picture.html" %}<{% if panel %}p{% else %}h1{% endif %} class="name">{{ title }}</{% if panel %}p{% else %}h1{% endif %}>
+<a class="find phone" href="{{ find }}" aria-label="Search">{{ i.find }}</a>{% if leads %}<details class="pick menu"><summary aria-label="Project menu">{{ i.more }}</summary><div class="pop"><a href="{{ about }}">{{ i.projects }}Name and picture</a><a href="{{ steps_url }}">{{ i.status }}Steps</a></div></details>{% endif %}</div></div>
+<div class="tools"><nav aria-label="Show as" class="views">{% for view in views %}<a href="{{ view.url }}"{% if view.current %} aria-current="true"{% endif %}>{{ view.icon }}{{ view.label }}</a>{% endfor %}</nav>
+<details class="pick filter"><summary>{{ i.filter }}Filter{% if filtered %} <b>{{ filtered }}<span class="sr"> on</span></b>{% endif %}</summary><form class="pop" method="get">{% if asked %}<input type="hidden" name="as" value="{{ asked }}">{% endif %}{% for name, label, options in filters %}<label>{{ label }}<select name="{{ name }}"><option value="">Any</option>{% for value, word in options %}<option value="{{ value }}"{% for key, chosen in only.items %}{% if key == name and chosen == value %} selected{% endif %}{% endfor %}>{{ word }}</option>{% endfor %}</select></label>{% endfor %}<button class="btn" type="submit">Show these</button>{% if filtered %}<a class="g-link" href="{{ clear }}">Show everything</a>{% endif %}</form></details>
+<a class="add wide" href="{{ add.url }}" data-add>{{ i.plus }}New item</a></div>{% else %}<div class="top"><div class="top-line"><div><{% if panel %}p{% else %}h1{% endif %} class="name">{% if kind == "drafts" %}<span class="phone">Your work</span><span class="wide">Drafts</span>{% else %}{{ title }}{% endif %}</{% if panel %}p{% else %}h1{% endif %}>{% if sub %}<p>{{ sub }}</p>{% endif %}</div>
+<a class="me phone" href="{{ account }}"><span aria-hidden="true">{{ me.initials }}</span><span class="sr">Settings</span></a>{% if kind == "projects" %}<a class="add wide" href="{{ new_project }}">{{ i.plus }}New project</a>{% else %}<a class="add wide" href="{{ add.url }}" data-add>{{ i.plus }}{% if kind == "drafts" %}New draft{% else %}New item{% endif %}</a>{% endif %}</div>
+{% if kind == "yours" or kind == "drafts" %}<nav class="tabs phone" aria-label="Parts of your work"><a href="{{ home }}"{% if kind == "yours" %} aria-current="page"{% endif %}>For you</a><a class="t-drafts" href="{{ nav.1.url }}"{% if kind == "drafts" %} aria-current="page"{% endif %}>Drafts</a></nav>{% endif %}</div>{% endif %}
+<p class="strip" role="status" id="offline" hidden>{{ i.off }}<span>You’re offline. This is from <time></time>.</span></p>
 {% if notice %}<p class="note" role="status">{{ notice }}</p>{% endif %}
-{% if quiet %}{% include "quiet.html" %}{% endif %}
-{% for section in sections %}{% if section.rows %}<section{% if section.key %} class="s-{{ section.key }}"{% endif %}>{% if section.name %}<h2{% if section.late %} class="late"{% endif %}>{{ section.name }} <b>{{ section.count }}</b></h2>{% endif %}
-<ul class="rows">{% for row in section.rows %}{% include "row.html" %}{% endfor %}</ul></section>{% endif %}{% endfor %}
-{% for group in project_groups %}<section><h2>{{ group.name }}</h2><ul class="rows">{% for item in group.rows %}<li><a class="proj a-{{ group.area }}" href="{{ item.url }}">{{ item.mark }}<span><span class="proj-name"><b>{{ item.place.name }}</b>{% if item.count.total %}<small>{{ item.count.done }} of {{ item.count.total }} done</small>{% else %}<small>No tasks yet</small>{% endif %}</span>
-{% if item.bar %}<span class="proj-bar" aria-hidden="true">{% for on in item.bar %}<i{% if on %} class="on"{% endif %}></i>{% endfor %}</span>{% endif %}<span class="who">{% if item.alone %}{{ i.lock }}{% else %}{{ i.people }}{% endif %}{{ item.people }}</span></span></a></li>{% endfor %}</ul></section>{% endfor %}
-{% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+{% if kind == "drafts" %}<p class="fine only-you">{{ i.lock }}<span>Only you can see these. Move a draft to a project when it is ready to share.</span></p>{% endif %}
+{% if quiet %}{% include "quiet.html" %}{% elif board %}{% include "board.html" %}{% else %}
+{% for section in sections %}{% if section.rows %}<section{% if section.closed %} class="s-closed"{% endif %}>{% if section.name %}<h2{% if section.late %} class="late"{% endif %}>{{ section.name }} <b>{{ section.count }}</b></h2>{% endif %}
+<ul class="rows">{% for row in section.rows %}{% include "row.html" %}{% endfor %}</ul></section>{% endif %}{% endfor %}{% endif %}
+{% if kind == "drafts" and drafts %}{% include "drafts.html" %}{% endif %}
+{% for group in project_groups %}<section>{% if project_groups|length > 1 %}<h2>{{ group.name }}</h2>{% endif %}<ul class="rows">{% for item in group.rows %}<li><a class="proj" href="{{ item.url }}">{% include "picture.html" with picture=item.picture %}<span><b class="proj-name">{{ item.place.name }}</b><span class="proj-who">{% if item.alone %}{{ i.lock }}Only you{% else %}<span>{{ item.faces|length|add:item.others }} people</span><span class="faces">{% for face in item.faces %}{% include "face.html" %}{% endfor %}{% if item.others %}<small>+{{ item.others }}</small>{% endif %}</span>{% endif %}</span>
+{% if item.bar %}<span class="proj-bar"><span aria-hidden="true">{% for on in item.bar %}<i{% if on %} class="on"{% endif %}></i>{% endfor %}</span><small>{{ item.count.done }} of {{ item.count.total }}<span class="sr"> done</span></small></span>{% else %}<small class="soft">Nothing in it yet</small>{% endif %}</span></a></li>{% endfor %}</ul></section>{% endfor %}
+{% if kind == "projects" and not quiet %}<a class="new-line phone" href="{{ new_project }}">{{ i.plus }}New project</a>{% endif %}
 {% if more_url %}<p class="hint"><a href="{{ more_url }}">Show more</a></p>{% endif %}{% if more %}<p class="hint">There are more than fit here. The first ones are shown.</p>{% endif %}
-</{% if section %}div{% else %}main{% endif %}>
+</{% if section or panel %}div{% else %}main{% endif %}>
+{% if beside %}<aside class="beside" aria-labelledby="beside-name"><h2 id="beside-name">{{ i.lock }}<a href="{{ drafts_url }}">Drafts</a></h2><p>Only you can see these.</p>{% include "drafts.html" %}<a class="new-line" href="{{ drafts_url }}?add=1">{{ i.plus }}New draft</a></aside>{% endif %}
 {% if panel %}{% include "task.html" %}{% endif %}{% if section %}{% include "setting.html" %}{% endif %}
-{% if kind != "settings" and kind != "search" %}<nav class="dock" aria-label="Main, at the bottom"><ul>{% for item in nav %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.icon }}<span>{{ item.label }}</span></a></li>{% endfor %}</ul><a class="add" href="{{ add.url }}" data-add aria-label="Add a task">{{ i.plus }}</a></nav>{% endif %}
-<div class="waiting" id="waiting" hidden><div class="top"><h2></h2><p hidden></p><div class="bar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p role="status" id="waiting-words"></p><ul aria-hidden="true"><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li></ul></div>
-{% include "add.html" %}
+{% if kind != "settings" %}<nav class="dock" aria-label="Main, at the bottom"><ul>{% for item in nav %}{% if item.key != "drafts" %}<li><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.icon }}<span>{{ item.label }}</span></a></li>{% endif %}{% endfor %}</ul><a class="add" href="{{ add.url }}" data-add aria-label="{% if add.draft %}New draft{% else %}New item{% endif %}">{{ i.plus }}</a></nav>{% endif %}
+<div class="waiting" id="waiting" hidden><div class="top"><h2></h2></div><p role="status" id="waiting-words"></p><ul aria-hidden="true"><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li><li><i></i><span></span></li></ul></div>
+<template id="done-step">{{ steps_art.done }}</template>
+{% if kind != "settings" %}{% include "add.html" %}{% endif %}
 {% if sheet %}{% include "move.html" %}{% endif %}
 </body>
 </html>

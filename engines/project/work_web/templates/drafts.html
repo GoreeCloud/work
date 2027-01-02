@@ -1,0 +1,1 @@
+<ul class="drafts">{% for draft in drafts %}<li><a href="{{ draft.open }}"{% if panel.entry.id == draft.entry.id %} aria-current="true"{% endif %}><b>{{ draft.entry.title }}</b>{% if draft.begin %}<span>{{ draft.begin }}</span>{% endif %}<small>{{ draft.when }}</small></a></li>{% endfor %}</ul>

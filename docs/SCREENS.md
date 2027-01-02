@@ -2,67 +2,70 @@
 
 Status: test fixture only. Nothing is deployed, and production settings still refuse to start.
 
-Built from the drawings that the founder approved on December 26, 2026, and on January 1, 2027.
+Built from the drawings that the founder approved on January 1, 2027. Work is a project tool. Personal and family tasks belong to GoreeCloud Tasks and GoreeCloud Family.
 
 ## What there is
 
 | Screen | Address | What it does |
 | --- | --- | --- |
-| Today | `/fixture/v1/today/` | Overdue, due today and finished today, with a bar that fills as the day gets done. Tabs show You, Family or Work |
-| Inbox | `/fixture/v1/inbox/` | The person's own tasks without a day or a project |
-| Upcoming | `/fixture/v1/upcoming/` | A strip of seven days, then every open task with a day |
+| Your work | `/fixture/v1/your-work/` | Everything open that someone gave to this person, from all projects: late, today, this week, next week, later, without a date |
+| Drafts | `/fixture/v1/drafts/` | The person's own notes. Nobody else can see them |
 | Projects | `/fixture/v1/projects/` | Every project, how far it is and who can see it |
-| One project | `/fixture/v1/projects/ID/` | Its tasks, grouped by status |
-| One task | `?task=ID` on any of these | Beside the list on a computer, on its own on a phone |
-| Search | `/fixture/v1/search/` | Names and notes of tasks the person can see, and three ready-made lists |
+| One project | `/fixture/v1/projects/ID/` | Its items as a list or as a board, with a filter for person, label and priority |
+| New project, its name and picture, its steps | `.../projects/new/`, `.../details/`, `.../steps/` | For people who lead the project |
+| One item | `?task=ID` on any of these | Beside the list on a computer, on its own on a phone or in a narrow window |
+| Search | `/fixture/v1/search/` | Names and text of everything the person can see, a number such as WEB-24, and three ready-made lists |
 | Setup guide | `/fixture/v1/guide/` | Four steps, shown on the first visit |
-| Settings | `/fixture/v1/settings/` | Profile, time zone, Family and Work, look, AI, screenshots, guide and tips, Labs, Support and signing out |
+| Settings | `/fixture/v1/settings/` | Profile, time zone, look, AI, screenshots, guide and tips, Labs, Support and signing out |
 | No connection | `/fixture/v1/offline/` | Shown by the installed app. The same for everyone |
 
-People can add a task, finish it and open it again, change its status, day, priority, name and notes, tick a step in the notes, and move it to another project.
+An item has a step, people, a priority, a start and a due date, a size, labels, text, sub-items, links to other items, comments and its history.
+
+## Projects
+
+- **A new project is for the people who are already in the workspace.** Making one adds no account and lets nobody into a workspace. Someone without a shared workspace gets a private project.
+- **Steps:** Backlog, To do, In progress, In review and Done. Each project can rename, move, add and remove its own. A step with items in it cannot be removed, and a project keeps one step to begin in and one to finish in.
+- **Who may change a project:** only people who lead it change its name, picture and steps. Everyone in it can change its items.
+- **The board** shows every step in its own column, like a ruled planner page. It shows the newest 30 finished items; the list has all of them. On a computer, a mouse can carry an item to another step. Everywhere else, and without scripts, the item's own step button does the same.
+
+## Items
+
+- **History** is kept in the engine's own activity records: who changed what, and when. When the text changes, only that fact is kept, not the old text.
+- **A comment** can be deleted by the person who wrote it. Its words are emptied at once, not only hidden.
+- **Sub-items** are ordinary items with a parent. They show under it, in search and in Your work, and do not count twice in the progress of a project.
+- **Links** stay inside one project. A link made elsewhere to something the person cannot see is not shown at all.
+- **Moving** an item takes its people and its history along. People who cannot use the new project are taken off. An item with comments, labels, sub-items or links stays where it is.
+- **Deleting for good:** the engine leaves history rows behind, which the database then refuses. Work removes them together with the item.
 
 ## Rules it keeps
 
-- **Privacy first.** Every read starts from the person's memberships at that moment. A task that someone may not see looks exactly like one that does not exist.
-- **Work asks before others can see a task.** Moving it to a place with more people names them first.
-- **Nothing is overwritten.** Every form carries the version it was made from. If the task changed in between, nothing is saved and the person sees the latest version.
-- **It works without scripts.** Every action is an ordinary form. `work.js` adds movement, saves details at once, and keeps the list on the screen when the connection drops.
-- **What people type stays text.** Notes are split into headings, steps, points and paragraphs; the words are always escaped.
+- **Privacy first.** Every read starts from the person's memberships at that moment. Something that a person may not see looks exactly like something that does not exist.
+- **Work asks before others can see an item.** Moving it to a place with more people names them first.
+- **Nothing is overwritten.** Every form that changes an item carries the version it was made from. If the item changed in between, nothing is saved and the person sees the latest version. Comments, sub-items and links do not change that version.
+- **It works without scripts.** Every action is an ordinary form. `work.js` adds movement and comfort, and keeps the list on the screen when the connection drops.
+- **What people type stays text.** Text is split into headings, boxes to tick, points and paragraphs; the words are always escaped.
 - **Forms return only to Work's own screens.** Messages come from a fixed list, so an address cannot put words on a page.
 - **The day follows the person's clock.** The browser's time zone is kept in the `work_tz` cookie. Without it, the account's time zone counts.
 
 ## The installed app
 
-Work can be installed from the browser. The service worker keeps Work's own files and the offline page, and nothing else: no tasks, no sign-in pages and no answers from Identity. A new version is kept completely or not at all.
+Work can be installed from the browser. The service worker keeps Work's own files and the offline page, and nothing else: no items, no sign-in pages and no answers from Identity. A new version is kept completely or not at all.
 
 Set `WORK_APP_WITHDRAWN = True` to take a faulty version off every device. The worker then deletes what it kept and removes itself.
 
-## You, Family and Work
-
-A personal space is always You. A shared workspace counts as Work until someone says otherwise:
-
-```sh
-python manage.py work_space_area WORKSPACE_ID family
-```
-
-This changes only the color and the tab. It changes nobody's access.
-
-Each person can sort shared spaces differently in the guide or in the settings. That answer counts for them alone and outranks the operator's.
-
 ## Setup guide and tips
 
-- **The guide opens on the first visit to Today.** It can be skipped, goes on where it stopped, and can be opened again from the settings without locking anyone out.
-- **Nothing typed is lost.** First tasks are saved whichever way the person leaves the step, and sending the same page twice adds nothing twice.
-- **The last step** offers to install Work where the browser supports it, and otherwise explains the browser's own menu.
-- **Three tips** follow on Today, one at a time, each only when its control is on the page. The control keeps working. A tap beside it puts the tip away until the next visit. Without scripts, a tip is a plain note with the same buttons.
+- **The guide opens on the first visit to Your work.** It makes the first project, its steps and its first items. It can be skipped, goes on where it stopped, and can be opened again from the settings without locking anyone out.
+- **Nothing typed is lost.** An item that was typed but not added is kept when the person goes on, and sending the same page twice adds nothing twice.
+- **Three tips** follow, one at a time, each only when its control is on the page. The control keeps working. A tap beside it puts the tip away until the next visit. Without scripts, a tip is a plain note with the same buttons.
 
 ## Search
 
-Every word must be in the name or the notes. Work does not keep what was searched for and leaves it out of its own request log. The words are in the page's address, so a reverse proxy in front of Work must leave the query of this page out of its logs, as it must for the sign-in callback.
+Every word must be in the name or the text. Work does not keep what was searched for and leaves it out of its own request log. The words are in the page's address, so a reverse proxy in front of Work must leave the query of this page out of its logs, as it must for the sign-in callback.
 
 ## Settings
 
-- **Look** is kept in the `work_look` cookie, one choice for each device. Everything else is kept with the account.
+- **Look** is kept in the `work_look` cookie, one choice for each device. List or board is kept the same way, in `work_as`. Everything else is kept with the account.
 - **AI** says that Work has no AI features yet. Connecting a server or a key comes with the first feature that uses it, so that no unused secret is stored.
 - **Screenshots** is saved for the later phone app. A browser cannot block them, and the page says so.
 - **Profile** shows name and email address. With `WORK_IDENTITY_ACCOUNT_URL` set, it links to the page where the person changes them.
@@ -82,8 +85,8 @@ Reports stay until they are deleted, and they are part of every backup. A person
 
 ## Movement
 
-Finishing a task sends its tick up into the day bar. Finishing the last one drops the pieces into the planner. The request leaves first, so the movement never holds it back. With "reduce motion" switched on, nothing moves.
+Finishing an item turns its step into a tick, and the row closes. Finishing the last one under Your work stamps the ticks into the planner. The request leaves first, so the movement never holds it back. With "reduce motion" switched on, nothing moves.
 
 ## Not there yet
 
-A day picker of its own, the calendar and board, AI connections, and tasks that can be changed offline. A real phone and a screen reader were not tried.
+Cycles, modules, saved views and pages come next. Attached files, an inbox for messages, following an item, mentions, intake, calendar, timeline and analytics follow later. So do AI connections, changes made offline, and deleting an item. A real phone and a screen reader were not tried.

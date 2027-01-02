@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """What Work's own screens show. Every read starts from the person's current memberships, like the service itself."""
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -8,18 +9,20 @@ from zoneinfo import ZoneInfo, available_timezones
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
-from django.db.models import Case, Count, IntegerField, Q, Value, When
+from django.db.models import Case, Count, Exists, F, IntegerField, OuterRef, Q, Value, When
 from django.utils import timezone
-from plane.db.models import ProjectMember, State, Workspace, WorkspaceMember
+from plane.db.models import Issue, IssueAssignee, IssueLabel, ProjectMember, WorkspaceMember
 from plane.db.models.state import StateGroup
 
+from .details import Step, Tag, Who, steps_of
 from .service import _across, _memberships, _person, _scope, edit, read
 from .text import readable
 
-AREAS = ("you", "family", "work")
 CLOSED = (StateGroup.COMPLETED, StateGroup.CANCELLED)
+PRIORITIES = ("urgent", "high", "medium", "low", "none")
 PAGE = 100
-_URGENCY = Case(*(When(priority=name, then=Value(rank)) for rank, name in enumerate(("urgent", "high", "medium", "low"))),
+RECENT = 30  # A board shows this many finished items; the list has all of them.
+_URGENCY = Case(*(When(priority=name, then=Value(rank)) for rank, name in enumerate(PRIORITIES[:-1])),
                 default=Value(4), output_field=IntegerField())
 
 
@@ -28,10 +31,13 @@ class Place:
     """A project this person can use. `others` are the other people who can see what is in it."""
     id: UUID
     workspace_id: UUID
+    workspace: str
     name: str
-    area: str
+    key: str
+    picture: str
+    color: str
     inbox: bool
-    others: tuple[str, ...]
+    others: tuple[Who, ...]
 
 
 @dataclass(frozen=True)
@@ -40,26 +46,22 @@ class Entry:
     place: Place
     title: str
     priority: str
+    start: date | None
     due: date | None
-    state: str
-    group: str
+    step: Step
     code: str
     created: datetime
     version: datetime
+    people: tuple[Who, ...]
+    labels: tuple[Tag, ...]
+    size: str
+    parts: int
+    parts_done: int
+    parent_id: UUID | None
 
     @property
     def done(self):
-        return self.group == StateGroup.COMPLETED
-
-
-@dataclass(frozen=True)
-class Today:
-    date: date
-    overdue: tuple[Entry, ...]
-    due: tuple[Entry, ...]
-    done: tuple[Entry, ...]
-    following: Entry | None
-    more: bool
+        return self.step.group == StateGroup.COMPLETED
 
 
 @dataclass(frozen=True)
@@ -68,73 +70,76 @@ class Progress:
     total: int
 
 
+@dataclass(frozen=True)
+class Column:
+    step: Step
+    entries: tuple[Entry, ...]
+    total: int
+
+
+@dataclass(frozen=True)
+class Draft:
+    entry: Entry
+    begin: str
+
+
 def local_date(timezone_name, moment=None):
     if not isinstance(timezone_name, str) or timezone_name not in available_timezones():
         raise ValidationError("Unknown timezone")
     return (moment or timezone.now()).astimezone(ZoneInfo(timezone_name)).date()
 
 
+def _picture(project):
+    icon = project.logo_props.get("icon") if isinstance(project.logo_props, dict) else None
+    return (str(icon.get("name", "")), str(icon.get("color", ""))) if isinstance(icon, dict) else ("", "")
+
+
 @transaction.atomic
 def places(actor):
-    """Every usable project, the person's own first, with who else can see it."""
-    from work_ledger.models import PersonalArea, PersonalSpace, SpaceArea
+    """Every usable project with who else can see it, the person's drafts first."""
+    from work_ledger.models import PersonalSpace
     _person(actor)
-    projects = [row.project for row in _memberships(actor).select_related("project")]
+    projects = [row.project for row in _memberships(actor).select_related("project__workspace")]
     workspaces = {project.workspace_id for project in projects}
     own = PersonalSpace.objects.filter(user_id=actor.pk).first()
-    areas = dict(SpaceArea.objects.filter(workspace_id__in=workspaces).values_list("workspace_id", "area"))
-    areas |= dict(PersonalArea.objects.filter(user_id=actor.pk, workspace_id__in=workspaces).values_list("workspace_id", "area"))
     # The same rule as service._audience, for all projects at once.
     active, private, public = {"is_active": True, "member__is_active": True}, defaultdict(dict), defaultdict(dict)
-    for key, person, name in ProjectMember.objects.filter(project_id__in=[p.pk for p in projects], **active).values_list("project_id", "member_id", "member__display_name"):
-        private[key][person] = name
-    for key, person, name in WorkspaceMember.objects.filter(workspace_id__in=workspaces, **active).values_list("workspace_id", "member_id", "member__display_name"):
-        public[key][person] = name
+    for key, person, name, email in ProjectMember.objects.filter(project_id__in=[p.pk for p in projects], **active).values_list("project_id", "member_id", "member__display_name", "member__email"):
+        private[key][person] = name or email
+    for key, person, name, email in WorkspaceMember.objects.filter(workspace_id__in=workspaces, **active).values_list("workspace_id", "member_id", "member__display_name", "member__email"):
+        public[key][person] = name or email
     found = []
     for project in projects:
         mine = own is not None and project.workspace_id == own.workspace_id
         people = {} if mine else private[project.pk] if project.network == 0 else public[project.workspace_id]
-        found.append(Place(project.pk, project.workspace_id, project.name, "you" if mine else areas.get(project.workspace_id, "work"),
+        found.append(Place(project.pk, project.workspace_id, "Only you" if mine else project.workspace.name, project.name, project.identifier, *_picture(project),
                            mine and project.pk == own.inbox_id,
-                           tuple(sorted((name for person, name in people.items() if person != actor.pk), key=str.casefold))))
-    return tuple(sorted(found, key=lambda place: (not place.inbox, AREAS.index(place.area), place.name.casefold(), str(place.id))))
+                           tuple(sorted((Who(person, name) for person, name in people.items() if person != actor.pk), key=lambda who: (who.name.casefold(), str(who.id))))))
+    return tuple(sorted(found, key=lambda place: (not place.inbox, place.workspace == "Only you", place.workspace.casefold(), str(place.workspace_id), place.name.casefold(), str(place.id))))
 
 
 def _entries(rows, known):
-    return tuple(Entry(row.pk, known[row.project_id], row.name, row.priority, row.target_date, row.state.name, row.state.group,
-                       f"{row.project.identifier}-{row.sequence_id}", row.created_at, row.updated_at) for row in rows)
+    """Everything a row shows, read once for the whole list."""
+    ids, steps, people, labels = [row.pk for row in rows], {}, defaultdict(list), defaultdict(list)
+    for found in steps_of({row.project_id for row in rows}).values():
+        steps |= {step.id: step for step in found}
+    for item, key, name, email in IssueAssignee.objects.filter(issue_id__in=ids).order_by("created_at", "id").values_list("issue_id", "assignee_id", "assignee__display_name", "assignee__email"):
+        people[item].append(Who(key, name or email))
+    for item, key, name, color in IssueLabel.objects.filter(issue_id__in=ids, label__deleted_at__isnull=True).order_by("label__sort_order", "label__name").values_list("issue_id", "label_id", "label__name", "label__color"):
+        labels[item].append(Tag(key, name, color))
+    parts = {row["parent_id"]: row for row in Issue.issue_objects.filter(parent_id__in=ids).exclude(state__group=StateGroup.CANCELLED).order_by().values("parent_id").annotate(
+        total=Count("id"), done=Count("id", filter=Q(state__group=StateGroup.COMPLETED)))}
+    return tuple(Entry(row.pk, known[row.project_id], row.name, row.priority, row.start_date, row.target_date, steps[row.state_id], f"{row.project.identifier}-{row.sequence_id}", row.created_at, row.updated_at,
+                       tuple(people[row.pk]), tuple(labels[row.pk]), row.estimate_point.value if row.estimate_point_id else "", parts.get(row.pk, {}).get("total", 0), parts.get(row.pk, {}).get("done", 0), row.parent_id) for row in rows)
 
 
-def _chosen(actor, area):
+def _chosen(actor):
     known = {place.id: place for place in places(actor)}
-    if area is not None and area not in AREAS:
-        raise ValidationError("Unknown area")
-    ids = [place.id for place in known.values() if area in (None, place.area)]
-    return known, _across(_memberships(actor).filter(project_id__in=ids)).select_related("state", "project")
+    return known, _across(_memberships(actor).filter(project_id__in=list(known))).select_related("state", "project", "estimate_point")
 
 
-@transaction.atomic
-def today(actor, *, timezone_name, area=None):
-    """Overdue, due today, finished today, and what comes next."""
-    day = local_date(timezone_name)
-    known, items = _chosen(actor, area)
-    start, end = (datetime.combine(day + timedelta(days=add), time(), ZoneInfo(timezone_name)) for add in (0, 1))
-    pending = items.exclude(state__group__in=CLOSED)
-    overdue = list(pending.filter(target_date__lt=day).order_by("target_date", _URGENCY, "created_at", "id")[:PAGE + 1])
-    due = list(pending.filter(target_date=day).order_by(_URGENCY, "created_at", "id")[:PAGE + 1])
-    done = list(items.filter(state__group=StateGroup.COMPLETED, completed_at__gte=start, completed_at__lt=end).order_by("-completed_at", "id")[:PAGE + 1])
-    following = _entries(pending.filter(target_date__gt=day).order_by("target_date", _URGENCY, "created_at", "id")[:1], known)
-    return Today(day, *(_entries(rows[:PAGE], known) for rows in (overdue, due, done)), following[0] if following else None,
-                 any(len(rows) > PAGE for rows in (overdue, due, done)))
-
-
-@transaction.atomic
-def upcoming(actor, *, timezone_name, days=7, limit=PAGE):
-    """Open tasks from today on, soonest first. `days` is only the length of the strip of days above the list."""
-    day = local_date(timezone_name)
-    known, items = _chosen(actor, None)
-    rows = list(items.exclude(state__group__in=CLOSED).filter(target_date__gte=day).order_by("target_date", _URGENCY, "created_at", "id")[:_page(limit) + 1])
-    return tuple(day + timedelta(days=add) for add in range(days)), _entries(rows[:limit], known), len(rows) > limit
+def _drafts(known):
+    return [place.id for place in known.values() if place.inbox]
 
 
 def _page(limit):
@@ -143,67 +148,93 @@ def _page(limit):
     return limit
 
 
-@transaction.atomic
-def project(actor, project_id, *, limit=PAGE):
-    """One project: open tasks with what is being worked on first, then the finished ones."""
-    known, items = _chosen(actor, None)
-    if project_id not in known:
-        raise ObjectDoesNotExist("Project unavailable")
-    order = Case(When(state__group=StateGroup.STARTED, then=Value(0)), When(state__group=StateGroup.UNSTARTED, then=Value(1)),
-                 When(state__group=StateGroup.BACKLOG, then=Value(2)), When(state__group=StateGroup.COMPLETED, then=Value(3)),
-                 default=Value(4), output_field=IntegerField())
-    rows = list(items.filter(project_id=project_id).order_by(order, "state__sequence", "state_id", "target_date", _URGENCY, "created_at", "id")[:_page(limit) + 1])
-    return known[project_id], _entries(rows[:limit], known), len(rows) > limit
+def _mine(actor, known, items):
+    """Open items someone gave this person, and everything open in projects that only they can use."""
+    alone = [place.id for place in known.values() if not place.inbox and place.workspace == "Only you"]
+    given = IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee_id=actor.pk)
+    return items.exclude(state__group__in=CLOSED).exclude(project_id__in=_drafts(known)).filter(Exists(given) | Q(project_id__in=alone))
 
 
 @transaction.atomic
-def inbox(actor, *, limit=PAGE):
-    """The person's own unsorted tasks: in their inbox, still open and without a day. Newest first."""
-    known, items = _chosen(actor, "you")
-    own = [place.id for place in known.values() if place.inbox]
-    rows = list(items.filter(project_id__in=own, target_date__isnull=True).exclude(state__group__in=CLOSED).order_by("-created_at", "id")[:_page(limit) + 1])
+def yours(actor, *, limit=PAGE):
+    """This person's open work in every project, soonest first, then what has no date."""
+    known, items = _chosen(actor)
+    rows = list(_mine(actor, known, items).order_by(F("target_date").asc(nulls_last=True), _URGENCY, "created_at", "id")[:_page(limit) + 1])
     return _entries(rows[:limit], known), len(rows) > limit
 
 
 @transaction.atomic
+def drafts(actor, *, limit=PAGE):
+    """Open notes in the person's own inbox, the last one changed first, each with how it begins."""
+    known, items = _chosen(actor)
+    rows = list(items.filter(project_id__in=_drafts(known)).exclude(state__group__in=CLOSED).order_by("-updated_at", "id")[:_page(limit) + 1])
+    begins = [" ".join(readable(row.description_html)[0].split())[:200] for row in rows[:limit]]
+    return tuple(Draft(*pair) for pair in zip(_entries(rows[:limit], known), begins)), len(rows) > limit
+
+
+def _only(items, who=None, label=None, priority=None):
+    """The filter above a project. Unknown values simply find nothing."""
+    if who == "nobody":
+        items = items.exclude(Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"))))
+    elif who:
+        items = items.filter(Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"), assignee_id=who)))
+    if label:
+        items = items.filter(Exists(IssueLabel.objects.filter(issue_id=OuterRef("pk"), label_id=label)))
+    if priority:
+        items = items.filter(priority=priority)
+    return items
+
+
+@transaction.atomic
+def project(actor, project_id, *, limit=PAGE, board=False, **only):
+    """One project by its steps: in the list what is closest to done comes first, on the board they stand in order."""
+    known, items = _chosen(actor)
+    if project_id not in known:
+        raise ObjectDoesNotExist("Project unavailable")
+    steps = steps_of([project_id])[project_id]
+    items = _only(items.filter(project_id=project_id, parent__isnull=True), **only)
+    totals = dict(items.order_by().values_list("state_id").annotate(n=Count("id")))
+    if not board:
+        steps = (*(step for step in reversed(steps) if step.group not in CLOSED), *(step for step in steps if step.group in CLOSED))
+    left, rows, sizes = _page(limit), [], []
+    for step in steps:
+        most = min(left, RECENT) if board and step.group in CLOSED else left
+        order = ("-completed_at", "-updated_at", "id") if step.group in CLOSED else (F("target_date").asc(nulls_last=True), _URGENCY, "created_at", "id")
+        found = list(items.filter(state_id=step.id).order_by(*order)[:most]) if most and step.id in totals else []
+        rows += found
+        sizes.append(len(found))
+        left -= len(found)
+    entries, columns = iter(_entries(rows, known)), []
+    for step, size in zip(steps, sizes):
+        columns.append(Column(step, tuple(next(entries) for _ in range(size)), totals.get(step.id, 0)))
+    if not board:
+        columns = [column for column in columns if column.total]
+    else:
+        columns = [column for column in columns if column.total or column.step.group != StateGroup.CANCELLED]
+    return known[project_id], tuple(columns)
+
+
+@transaction.atomic
 def progress(actor):
-    """How far each project is. Cancelled tasks count as neither done nor to do."""
-    _, items = _chosen(actor, None)
-    counts = items.exclude(state__group=StateGroup.CANCELLED).order_by().values("project_id").annotate(
+    """How far each project is. Cancelled items count as neither done nor to do, and parts count with their item."""
+    _, items = _chosen(actor)
+    counts = items.filter(parent__isnull=True).exclude(state__group=StateGroup.CANCELLED).order_by().values("project_id").annotate(
         total=Count("id"), done=Count("id", filter=Q(state__group=StateGroup.COMPLETED)))
     return {row["project_id"]: Progress(row["done"], row["total"]) for row in counts}
 
 
 @transaction.atomic
-def counts(actor, *, timezone_name):
-    """The numbers beside Inbox, Today and Upcoming."""
-    day = local_date(timezone_name)
-    known, items = _chosen(actor, None)
-    own = [place.id for place in known.values() if place.inbox]
-    return items.exclude(state__group__in=CLOSED).order_by().aggregate(
-        inbox=Count("id", filter=Q(project_id__in=own, target_date__isnull=True)),
-        today=Count("id", filter=Q(target_date__lte=day)), upcoming=Count("id", filter=Q(target_date__gt=day)))
-
-
-@dataclass(frozen=True)
-class Shared:
-    """A workspace as the guide and the settings show it, with everyone else who can see something in it."""
-    id: UUID
-    name: str
-    area: str
-    others: tuple[str, ...]
+def counts(actor):
+    """The numbers beside Your work and Drafts."""
+    known, items = _chosen(actor)
+    return {"yours": _mine(actor, known, items).count(), "drafts": items.filter(project_id__in=_drafts(known)).exclude(state__group__in=CLOSED).count()}
 
 
 @transaction.atomic
-def shared_spaces(actor):
-    """The person's shared workspaces. Their own space is not in here: it is always "you"."""
-    groups = defaultdict(list)
-    for place in places(actor):
-        if place.area != "you":
-            groups[place.workspace_id].append(place)
-    names = dict(Workspace.objects.filter(pk__in=groups).values_list("pk", "name"))
-    found = [Shared(key, names[key], rows[0].area, tuple(sorted({name for row in rows for name in row.others}, key=str.casefold))) for key, rows in groups.items()]
-    return tuple(sorted(found, key=lambda space: (space.name.casefold(), str(space.id))))
+def parts(actor, item_id):
+    """An item's own parts, in the order they were added."""
+    known, items = _chosen(actor)
+    return _entries(list(items.filter(parent_id=item_id).order_by("created_at", "id")[:PAGE]), known)
 
 
 @dataclass(frozen=True)
@@ -257,19 +288,24 @@ def _piece(body, words, around=34):
 
 @transaction.atomic
 def search(actor, words="", *, kind=None, timezone_name, limit=PAGE):
-    """Look through the names and notes of tasks this person can see now. What was searched for is not kept."""
+    """Look through the names and notes of items this person can see now. What was searched for is not kept."""
     wanted = tuple(dict.fromkeys(word.lower() for word in words.split()))[:MOST_WORDS]
-    known, items = _chosen(actor, None)
+    known, items = _chosen(actor)
     if kind == "finished":
         since = datetime.combine(local_date(timezone_name) - timedelta(days=6), time(), ZoneInfo(timezone_name))
         items = items.filter(state__group=StateGroup.COMPLETED, completed_at__gte=since)
     elif kind == "no-day":
         items = items.filter(target_date__isnull=True).exclude(state__group__in=CLOSED)
-    elif kind == "shared":
+    elif kind == "nobody":
         items = items.filter(project_id__in=[place.id for place in known.values() if place.others]).exclude(state__group__in=CLOSED)
+        items = items.exclude(Exists(IssueAssignee.objects.filter(issue_id=OuterRef("pk"))))
     elif kind is not None or not wanted:
         raise ValidationError("Nothing to look for")
     in_name = Q()
+    numbered = re.fullmatch(r"([a-z][a-z0-9]{0,11})-([0-9]{1,9})", wanted[0]) if len(wanted) == 1 else None
+    if numbered:  # A number such as WEB-24 leads straight to that item.
+        items = items.filter(project__identifier=numbered[1].upper(), sequence_id=int(numbered[2]))
+        wanted = ()
     for word in wanted:
         items = items.filter(Q(name__icontains=word) | Q(description_stripped__icontains=word))  # The engine keeps the notes as plain words there.
         in_name &= Q(name__icontains=word)
@@ -284,8 +320,8 @@ def search(actor, words="", *, kind=None, timezone_name, limit=PAGE):
 
 @transaction.atomic
 def find(actor, item_id):
-    """One task by its ID alone. A task the person cannot use looks exactly like one that does not exist."""
-    known, items = _chosen(actor, None)
+    """One item by its ID alone. An item the person cannot use looks exactly like one that does not exist."""
+    known, items = _chosen(actor)
     if not isinstance(item_id, UUID):
         raise ValidationError("Expected a UUID")
     row = items.filter(pk=item_id).first()
@@ -296,16 +332,13 @@ def find(actor, item_id):
 
 @transaction.atomic
 def states(actor, workspace_id, project_id):
-    """The states a task in this project can have, in working order."""
-    place = _scope(actor, workspace_id, project_id)
-    rank = {group: at for at, group in enumerate((StateGroup.BACKLOG, StateGroup.UNSTARTED, StateGroup.STARTED, *CLOSED))}
-    found = State.objects.filter(project=place, workspace_id=workspace_id, is_triage=False, group__in=rank)
-    return tuple(sorted(found, key=lambda state: (rank[state.group], state.sequence, str(state.pk))))
+    """The steps an item in this project can be in, in the order its people gave them."""
+    return steps_of([_scope(actor, workspace_id, project_id).pk])[project_id]
 
 
 @transaction.atomic
 def finish(actor, workspace_id, project_id, item_id, *, expected_version, done=True):
-    """Finish a task or open it again. Repeating the same request changes nothing."""
+    """Finish an item or open it again. Repeating the same request changes nothing."""
     if type(done) is not bool:
         raise ValidationError("Expected a boolean")
     item = read(actor, workspace_id, project_id, item_id)
@@ -315,5 +348,4 @@ def finish(actor, workspace_id, project_id, item_id, *, expected_version, done=T
                if (state.group == StateGroup.COMPLETED if done else state.default and state.group not in CLOSED)]
     if not options:
         raise ValidationError("Project needs a finished state and a default open state")
-    return edit(actor, workspace_id, project_id, item_id, expected_version=expected_version, state_id=options[0].pk)
-
+    return edit(actor, workspace_id, project_id, item_id, expected_version=expected_version, state_id=options[0].id)

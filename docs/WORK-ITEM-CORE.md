@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.9 |
+| Internal revision | rev.10 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-22T19:20:02+00:00 |
+| Last edited | 2027-01-02T08:01:45+00:00 |
 | Location | GoreeCloud/work/docs/WORK-ITEM-CORE.md |
 | Format | UTF-8 Markdown |
 
@@ -41,12 +41,13 @@ Still test-only: every entry point stays behind the fixture gate, and production
 **Promotion.** `promote` moves one item to another project. Another workspace must be named explicitly; see [Personal spaces](PERSONAL-SPACES.md). The UUID, creator, title, dates and priority stay; the item gets the target's open state and next number, and its old number is never reused. Rules:
 
 - The person must be a member or admin of both projects. Any failure looks the same as "not found" over HTTP.
+- People who can use the new project stay on the item, others are taken off, and its history comes along. Comments, labels, sub-items, links and every other attached record still stop the move.
 - The caller's revision must be current. Repeating an identical move after a lost response returns the moved item and records nothing new.
 - If anyone could see the item after the move who cannot see it now, the call is refused until `acknowledge_audience` is true. The response does not say who.
 - Closed items, and items with a parent, children, comments, labels, assignees, attachments, cycles, modules, links or any other attached record, are refused with the record types named. The check walks the model's relations, so a relation added upstream blocks by default. Carrying these records across is future work.
 - Projects are locked in a fixed order, so opposite moves cannot deadlock.
 
-**Events and outbox.** Capture, edit and promotion each write one `WorkEvent` and one `OutboxDelivery` in the item's own transaction. An event holds IDs, revisions and changed field names, never titles or other content. A database trigger rejects every update except clearing the actor. `work_ledger.outbox` provides claim, acknowledge, fail, revive and health: leased, at-least-once, in order per item, with backoff from 30 seconds and a stop after eight attempts. A dead event does not hold back that item's later events, so consumers must deduplicate on `event_id` and compare `version`. There is no network transport and no Relay or Mesh integration.
+**Events and outbox.** Capture, edit, promotion and every change to comments or links each write one `WorkEvent` and one `OutboxDelivery` in the item's own transaction. An event holds IDs, revisions and changed field names, never titles or other content. A database trigger rejects every update except clearing the actor. `work_ledger.outbox` provides claim, acknowledge, fail, revive and health: leased, at-least-once, in order per item, with backoff from 30 seconds and a stop after eight attempts. A dead event does not hold back that item's later events, so consumers must deduplicate on `event_id` and compare `version`. There is no network transport and no Relay or Mesh integration.
 
 **Backup.** See [Backup and restore](BACKUP-AND-RESTORE.md).
 

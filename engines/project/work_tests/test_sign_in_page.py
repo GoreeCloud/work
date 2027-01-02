@@ -106,10 +106,10 @@ def test_sign_in_and_out_from_the_page(provider):  # noqa: F811
     User.objects.filter(pk=user.pk).update(display_name="<b>Sam</b>")
     person = Person()
     response = answer(person, provider, person.press(person.visit()[1], "Sign in with Identity"))
-    assert (response.status_code, response["Location"]) == (303, "/fixture/v1/today/")
+    assert (response.status_code, response["Location"]) == (303, "/fixture/v1/your-work/")
     response, page = person.visit(notice="not_admitted")
     assert page.h1.get_text() == "You’re signed in" and page.strong.get_text() == "<b>Sam</b>"
-    assert buttons(page) == ["Sign out of Work"] and page.find("a", string="Open Work")["href"] == "/fixture/v1/today/" and not page.find(class_="work-notice")
+    assert buttons(page) == ["Sign out of Work"] and page.find("a", string="Open Work")["href"] == "/fixture/v1/your-work/" and not page.find(class_="work-notice")
     response = person.press(page, "Sign out of Work")
     assert (response.status_code, response["Location"]) == (303, PAGE + "?notice=signed_out")
     _, page = person.visit(response["Location"])

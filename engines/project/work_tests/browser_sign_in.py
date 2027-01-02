@@ -8,8 +8,8 @@ from playwright.sync_api import expect, sync_playwright
 
 WORK, IDENTITY = "https://127.0.0.1:18444", "https://localhost:18443"
 PAGE = WORK + "/fixture/v1/sign-in/"
-TODAY = WORK + "/fixture/v1/today/"
-GUIDE = TODAY.replace("today", "guide")
+YOURS = WORK + "/fixture/v1/your-work/"
+GUIDE = YOURS.replace("your-work", "guide")
 ENGINE = os.environ.get("WORK_BROWSER", "chromium")
 SHOTS = os.environ.get("WORK_BROWSER_SHOTS")
 
@@ -88,30 +88,43 @@ class Run:
         self.heading("You’re signed in")
 
     def guide(self):
-        """The setup guide with the keyboard alone, then left where it can be picked up again."""
+        """The setup guide with the keyboard, as far as a first project with two things to do."""
         page = self.page
         page.wait_for_url(GUIDE)
         self.heading("Welcome to Work, Sam")
-        self.button("Set up Work").press("Enter")
-        self.heading("What belongs where?")
+        self.button("Set up your first project").press("Enter")
+        self.heading("What are you working on?")
+        page.get_by_label("Project name").fill("Website relaunch")
+        expect(page.get_by_label("Short name")).to_have_value("WEBS")
+        page.get_by_label("Short name").fill("web")
+        page.get_by_label("Short name").press("Enter")
+        self.heading("How does work move?")
         page.reload()
-        self.heading("What belongs where?")
-        page.locator(".g-go .btn").click()
-        self.heading("What’s on your mind?")
-        first = page.locator("[name=thing1]")
-        first.fill("Call the dentist")
-        first.press("Enter")
-        expect(page.locator("[name=thing2]")).to_be_focused()
+        self.heading("How does work move?")
+        grips = page.locator(".steps .grip")  # Carry "In review" above "In progress", and back again.
+        for start, end, names in ((3, 2, ["In review", "In progress"]), (3, 2, ["In progress", "In review"])):
+            one, two = grips.nth(start).bounding_box(), grips.nth(end).bounding_box()
+            page.mouse.move(one["x"] + 20, one["y"] + 20)
+            page.mouse.down()
+            page.mouse.move(two["x"] + 20, two["y"] + 4, steps=6)
+            with page.expect_navigation():  # The new order is saved, and the page comes back with it.
+                page.mouse.up()
+            expect(page.locator(".steps b").nth(2)).to_have_text(names[0])
+            expect(page.locator(".steps b").nth(3)).to_have_text(names[1])
+        self.button("Looks right").click()
+        self.heading("What comes first?")
+        for at, title in enumerate(("Agree on the new menu", "Draw the home page"), 1):
+            page.get_by_label("Next item").fill(title)
+            page.keyboard.press("Enter")
+            expect(page.locator(".g-things li")).to_have_count(at)
         self.shot("guide-things")
-        page.locator("[name=thing2]").press("Enter")
-        self.heading("Keep Work close")
-        page.locator("#install").click()
-        page.wait_for_url(TODAY)
+        self.button("Open my project").click()
+        self.heading("Website relaunch")
 
     def first_tip(self):
         """A tip stays clear of its control, a tap beside it only puts it away, and using the control counts as seen."""
-        page, tip = self.page, self.page.locator("#tip")
-        expect(tip).to_contain_text("Think of something?")
+        page, tip, here = self.page, self.page.locator("#tip"), self.page.url
+        expect(tip).to_contain_text("Something to do?")
         page.wait_for_timeout(600)  # It has slid in.
         ring, card, add = page.locator(".spot").bounding_box(), tip.bounding_box(), page.locator(".dock .add").bounding_box()
         assert ring["x"] <= add["x"] and ring["y"] <= add["y"] and ring["x"] + ring["width"] >= add["x"] + add["width"], "the ring is not around the button"
@@ -119,56 +132,87 @@ class Run:
         self.shot("tip")
         page.locator(".dock li a").first.click()
         expect(tip).to_have_count(0)
-        assert page.url == TODAY, "a tap beside the tip opened something"
+        assert page.url == here, "a tap beside the tip opened something"
         page.reload()
         page.locator(".dock .add").click()
         expect(tip).to_have_count(0)
         page.wait_for_timeout(500)
-        assert page.evaluate("document.activeElement.id") == "new-title", "the new task is not ready to type"
+        expect(page.locator("#add .title")).to_be_focused()
         page.reload()
-        expect(page.get_by_text("Nothing planned for today")).to_be_visible()
-        expect(tip).to_have_count(0)  # The next tip waits for a task to tick.
+        expect(tip).to_contain_text("Done? Tick it.")
+        page.keyboard.press("Escape")
+        expect(tip).to_have_count(0)
 
     def add(self, title):
         page = self.page
         # The phone flow uses the bottom dock, not its desktop-only counterpart.
-        add = page.get_by_role("navigation", name="Main, at the bottom").get_by_role("link", name="Add a task", exact=True)
-        expect(page.locator(".top-line .add.wide")).to_be_hidden()
+        add = page.get_by_role("navigation", name="Main, at the bottom").get_by_role("link", name="New item", exact=True)
+        expect(page.locator(".list .add.wide")).to_be_hidden()
         expect(add).to_be_visible()
         add.click()
-        expect(page.locator("#new-title")).to_be_focused()
+        expect(page.locator("#add .title")).to_be_focused()
         page.keyboard.type(title)
-        page.keyboard.press("Enter")
+        page.locator("#add").get_by_role("button", name="Add item").click()
         expect(page.get_by_role("button", name=f"Finish: {title}")).to_be_visible()
 
     def screens(self):
-        """A day in Work: add two tasks, finish both, open one again, and lose the connection."""
+        """A day in Work: a first project, two items of one's own, a comment, the board, and a lost connection."""
         page = self.page
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto(PAGE)
         self.button("Sign in with Identity").click()
         self.password()
         self.guide()
-        expect(page.get_by_text("Nothing planned for today")).to_be_visible()
         self.first_tip()
+        page.get_by_role("button", name="Finish: Agree on the new menu").click()
+        expect(page.get_by_role("button", name="Open again: Agree on the new menu")).to_be_visible()
+        page.get_by_role("link", name="Board", exact=True).click()
+        expect(page.locator(".board-nav [aria-current]")).to_have_count(1)
+        page.locator(".board-nav a", has_text="Done").click()
+        expect(page.get_by_role("link", name="Agree on the new menu")).to_be_in_viewport()
+        self.shot("board")
+        size = page.evaluate("[document.documentElement.scrollWidth, innerWidth]")
+        assert size[0] <= size[1], "the board makes the whole page wider than the screen"
+        page.set_viewport_size({"width": 1280, "height": 800})  # On a computer, a mouse carries an item to another step.
+        page.reload()
+        one, two = page.locator(".slips li", has_text="Draw the home page").bounding_box(), page.locator(".lane", has_text="In progress").bounding_box()
+        page.mouse.move(one["x"] + 30, one["y"] + 20)
+        page.mouse.down()
+        page.mouse.move(two["x"] + 60, two["y"] + 120, steps=8)
+        self.shot("carrying")
+        with page.expect_response(lambda reply: reply.request.method == "POST" and "/state/" in reply.url):
+            page.mouse.up()
+        expect(page.locator(".lane", has_text="In progress").get_by_role("link", name="Draw the home page")).to_be_visible()
+        page.reload()
+        expect(page.locator(".lane", has_text="In progress").get_by_role("link", name="Draw the home page")).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(YOURS)
+        page.keyboard.press("Escape")  # A tip is open.
+        page.get_by_role("button", name="Finish: Draw the home page").click()
+        expect(page.get_by_text("Nothing waits for you")).to_be_visible()
         for title in ("Water the plants", "Buy candles"):
             self.add(title)
-            expect(page.locator("#tip")).to_contain_text("Done? Tick it.")  # Now there is something to tick.
-            page.keyboard.press("Escape")
-            expect(page.locator("#tip")).to_have_count(0)
-        for done, title in ((1, "Water the plants"), (2, "Buy candles")):
-            page.get_by_role("button", name=f"Finish: {title}").click()
-            expect(page.locator(".bar b")).to_have_text(f"{done} of 2")
-        expect(page.get_by_text("That was everything")).to_be_visible()
-        expect(page.locator(".fly")).to_have_count(0)
+            page.keyboard.press("Escape")  # Should a tip be open.
+        page.get_by_role("button", name="Finish: Water the plants").click()
+        expect(page.get_by_role("link", name="Water the plants")).to_have_count(0)
+        page.get_by_role("button", name="Finish: Buy candles").click()
+        expect(page.get_by_text("Nothing waits for you")).to_be_visible()
         self.shot("all-done")
+        page.get_by_role("link", name="Projects").click()
+        page.get_by_role("link", name="Website relaunch").click()
+        page.get_by_role("link", name="List", exact=True).click()
         page.get_by_role("button", name="Open again: Buy candles").click()
-        expect(page.locator(".bar b")).to_have_text("1 of 2")
         page.get_by_role("link", name="Buy candles").click()
-        page.locator(".facts [name=priority]").select_option("high")
-        expect(page.locator(".facts")).to_be_visible()
-        page.get_by_role("link", name="Back to the list").click()
+        page.locator(".props summary", has_text="Priority").click()
+        page.get_by_role("button", name="High", exact=True).click()
+        expect(page.locator(".props .gold")).to_have_text("High")
+        page.get_by_label("Comment", exact=True).fill("The long ones")
+        page.keyboard.press("Control+Enter")
+        expect(page.locator(".said")).to_contain_text("The long ones")
+        self.shot("item")
+        page.locator(".task-top .back").click()
         expect(page.get_by_text("High priority")).to_have_count(1)
+        page.goto(YOURS)
         if ENGINE != "chromium":
             return  # Only Chromium can trust this run's throwaway certificate, which a service worker needs.
         page.evaluate("navigator.serviceWorker.ready.then(() => new Promise((done) => setTimeout(done, 500)))")
@@ -179,13 +223,13 @@ class Run:
         expect(page.locator("#offline")).to_be_visible()
         page.get_by_role("button", name="Finish: Buy candles").click()
         expect(page.get_by_role("button", name="Finish: Buy candles")).to_be_visible()
-        page.goto(TODAY)
+        page.goto(YOURS)
         self.heading("You’re offline")
         assert "Buy candles" not in page.content(), "a private task was kept on the device"
         self.shot("offline")
         # The device says it is connected, but the first try still fails, as on a phone that has just found its network.
         self.context.route("**/worker.js", lambda route: route.abort(), times=1)
-        self.context.set_offline(False)  # The offline page keeps asking and opens Today again by itself.
+        self.context.set_offline(False)  # The offline page keeps asking and opens the page again by itself.
         expect(page.get_by_role("button", name="Finish: Buy candles")).to_be_visible()
         self.problems = [text for text in self.problems if "ERR_INTERNET_DISCONNECTED" not in text and "ERR_FAILED" not in text]
 
