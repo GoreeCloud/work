@@ -54,7 +54,7 @@ def _enabled(scope, limited=error):
 
 def csrf_failure(request, reason=""):
     if pages.wanted(request) and request.user.is_authenticated:
-        return SeeOther(reverse("work-today") + "?notice=expired")
+        return SeeOther(reverse("work-yours") + "?notice=expired")
     return error(request, "csrf_failed", 403)
 
 

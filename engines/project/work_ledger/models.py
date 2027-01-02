@@ -76,17 +76,6 @@ class PersonalSpace(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
-class SpaceArea(models.Model):
-    """Whether a shared workspace belongs to family or to work. A personal space needs no row: it is always "you"."""
-
-    class Area(models.TextChoices):
-        FAMILY = "family"
-        WORK = "work"
-
-    workspace = models.OneToOneField("db.Workspace", on_delete=models.CASCADE, primary_key=True, related_name="+")
-    area = models.CharField(max_length=6, choices=Area.choices)
-
-
 class RateWindow(models.Model):
     """Request count for one subject in one window. The key is an HMAC, so no address or account is readable."""
 
@@ -122,21 +111,11 @@ class Preference(models.Model):
                                 related_name="work_preference")
     guide_step = models.PositiveSmallIntegerField(default=1)
     guide_ended_at = models.DateTimeField(null=True)
+    guide_project_id = models.UUIDField(null=True)  # The project the guide is about. No foreign key: it may be gone by then.
     next_tip = models.PositiveSmallIntegerField(default=1)  # One past the last tip means: seen them all.
     tips_on = models.BooleanField(default=True)
     time_zone = models.CharField(max_length=64, blank=True)  # Blank follows the device.
     screenshots = models.CharField(max_length=6, choices=Screenshots.choices, default=Screenshots.ALWAYS)
-
-
-class PersonalArea(models.Model):
-    """One person's own answer to "family or work?" for a shared workspace. It outranks SpaceArea, for them alone."""
-
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
-    workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE, related_name="+")
-    area = models.CharField(max_length=6, choices=SpaceArea.Area.choices)
-
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=["user", "workspace"], name="work_personal_area_unique")]
 
 
 class ProblemReport(models.Model):

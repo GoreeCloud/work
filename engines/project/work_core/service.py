@@ -12,7 +12,7 @@ from django.core.exceptions import PermissionDenied, ValidationError, ObjectDoes
 from django.db import connection, transaction
 from django.db.models import F, Max, Q
 from django.utils import timezone
-from plane.db.models import (DeployBoard, FileAsset, Issue, IssueSequence, Project, ProjectMember, State, User,
+from plane.db.models import (DeployBoard, FileAsset, Issue, IssueActivity, IssueAssignee, IssueSequence, Project, ProjectMember, State, User,
                              UserFavorite, WorkspaceMember)
 from plane.db.models.state import StateGroup
 from plane.utils.uuid import convert_uuid_to_integer
@@ -106,7 +106,9 @@ def _view(issue):
 
 
 @transaction.atomic
-def capture(actor, workspace_id, project_id, capture_token, title, *, priority="none", due_date=None, text=""):
+def capture(actor, workspace_id, project_id, capture_token, title, *, priority="none", due_date=None, text="",
+            start_date=None, state_id=None, assignees=(), labels=(), size="", parent_id=None):
+    from . import details
     project = _scope(actor, workspace_id, project_id)
     _uuid(capture_token)
     if not isinstance(title, str) or not title.strip() or len(title.strip()) > 255:
@@ -116,13 +118,17 @@ def capture(actor, workspace_id, project_id, capture_token, title, *, priority="
         raise ValidationError("Invalid priority")
     if due_date is not None and type(due_date) is not date:
         raise ValidationError("Expected a date")
+    details.check_dates(start_date, due_date)
     checked(text)
     # Stable per-actor, per-project capture identity. Never duplicate an existing row.
     item_id = uuid5(_NAMESPACE, f"{actor.pk}:{workspace_id}:{project_id}:{capture_token}")
     # Store only a request digest and the scoped item UUID; never a duplicate task.
     from work_ledger.models import CaptureReceipt, WorkEvent
     from work_ledger.outbox import record
-    payload = json.dumps([str(item_id), title, priority, due_date.isoformat() if due_date else None, *([text] if text else [])],
+    more = {name: value for name, value in {
+        "start": start_date and start_date.isoformat(), "state": state_id and str(state_id), "size": size,
+        "assignees": sorted(map(str, assignees)), "labels": sorted(map(str, labels)), "parent": parent_id and str(parent_id)}.items() if value}
+    payload = json.dumps([str(item_id), title, priority, due_date.isoformat() if due_date else None, *([text] if text else []), *([more] if more else [])],
                          ensure_ascii=True, separators=(",", ":"))
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     receipt = CaptureReceipt.objects.filter(pk=item_id).first()
@@ -134,15 +140,22 @@ def capture(actor, workspace_id, project_id, capture_token, title, *, priority="
     if Issue._base_manager.filter(pk=item_id).exists():
         # Legacy or independently written rows have no verified original request.
         raise CaptureConflict("Capture token cannot be reused")
-    state = State.objects.filter(project=project, workspace_id=workspace_id,
-                                 default=True, is_triage=False, group__in=(StateGroup.BACKLOG, StateGroup.UNSTARTED)).first()
-    if state is None:
-        raise ValidationError("Project needs a default open state")
+    if state_id is None:
+        state = State.objects.filter(project=project, workspace_id=workspace_id,
+                                     default=True, is_triage=False, group__in=(StateGroup.BACKLOG, StateGroup.UNSTARTED)).first()
+        if state is None:
+            raise ValidationError("Project needs a default open state")
+    else:
+        state = _state_of(project, state_id)
     issue = Issue(id=item_id, project=project, workspace_id=workspace_id,
-                  state=state, name=title, priority=priority, target_date=due_date)
+                  state=state, name=title, priority=priority, target_date=due_date, start_date=start_date,
+                  parent=details.parent_of(project, parent_id), estimate_point=details.size_point(project, actor, size))
     if text:
         issue.description_html = to_body(text)
     issue.save(created_by_id=actor.pk)
+    details.set_people(issue, actor, assignees)
+    details.set_labels(issue, actor, labels)
+    details.remember(issue, actor, [(None, None, None)], verb="created")
     CaptureReceipt.objects.create(item_id=item_id, request_digest=digest)
     record(WorkEvent.Kind.CAPTURED, actor_id=actor.pk, item=issue)
     return _view(issue)
@@ -187,7 +200,7 @@ class EditConflict(Exception):
 
 _UNSET = object()
 _PUBLIC_FIELDS = {"name": "title", "priority": "priority", "target_date": "due_date", "state": "state",
-                  "description_html": "text"}
+                  "description_html": "text", "start_date": "start_date", "estimate_point": "size"}
 
 
 def _aware(value):
@@ -196,9 +209,21 @@ def _aware(value):
     return value
 
 
+def _state_of(project, state_id):
+    state = State.objects.select_for_update().filter(pk=_uuid(state_id), project=project,
+                workspace_id=project.workspace_id, is_triage=False,
+                group__in=(StateGroup.BACKLOG, StateGroup.UNSTARTED, StateGroup.STARTED,
+                           StateGroup.COMPLETED, StateGroup.CANCELLED)).first()
+    if state is None:
+        raise ValidationError("State must belong to this project")
+    return state
+
+
 @transaction.atomic
 def edit(actor, workspace_id, project_id, item_id, *, expected_version,
-         title=_UNSET, priority=_UNSET, due_date=_UNSET, state_id=_UNSET, text=_UNSET):
+         title=_UNSET, priority=_UNSET, due_date=_UNSET, state_id=_UNSET, text=_UNSET,
+         start_date=_UNSET, assignees=_UNSET, labels=_UNSET, size=_UNSET):
+    from . import details
     project = _scope(actor, workspace_id, project_id)
     _aware(expected_version)
     item = _visible(project).select_related("state").select_for_update(of=("self",)).filter(pk=_uuid(item_id)).first()
@@ -220,13 +245,13 @@ def edit(actor, workspace_id, project_id, item_id, *, expected_version,
             raise ValidationError("Expected a date")
         changes["target_date"] = due_date
     if state_id is not _UNSET:
-        state = State.objects.select_for_update().filter(pk=_uuid(state_id), project=project,
-                    workspace_id=workspace_id, is_triage=False,
-                    group__in=(StateGroup.BACKLOG, StateGroup.UNSTARTED, StateGroup.STARTED,
-                               StateGroup.COMPLETED, StateGroup.CANCELLED)).first()
-        if state is None:
-            raise ValidationError("State must belong to this project")
-        changes["state"] = state
+        changes["state"] = _state_of(project, state_id)
+    if start_date is not _UNSET:
+        changes["start_date"] = start_date
+    if start_date is not _UNSET or due_date is not _UNSET:
+        details.check_dates(changes.get("start_date", item.start_date), changes.get("target_date", item.target_date))
+    if size is not _UNSET:
+        changes["estimate_point"] = details.size_point(project, actor, size)
     if text is not _UNSET:
         checked(text)
         current = from_body(item.description_html)
@@ -234,11 +259,17 @@ def edit(actor, workspace_id, project_id, item_id, *, expected_version,
             raise TextNotEditable("Work item has formatted text")
         if current != text:
             changes["description_html"] = to_body(text)
-    changed = []
+    changed, history = [], []
     for field, value in changes.items():
         if getattr(item, field) != value:
+            history.append((field, getattr(item, field), value))
             setattr(item, field, value)
             changed.append(_PUBLIC_FIELDS[field])
+    for name, chosen, setter in (("assignees", assignees, details.set_people), ("labels", labels, details.set_labels)):
+        if chosen is not _UNSET:
+            moved = setter(item, actor, chosen)
+            history += moved
+            changed += [name] if moved else []
     if changed:
         from work_ledger.models import WorkEvent
         from work_ledger.outbox import record
@@ -248,6 +279,7 @@ def edit(actor, workspace_id, project_id, item_id, *, expected_version,
             raise EditConflict("Unable to advance revision safely")
         record(WorkEvent.Kind.EDITED, actor_id=actor.pk, item=item, prior_version=expected_version,
                changed_fields=changed)
+        details.remember(item, actor, history)
     return _view(item)
 
 
@@ -303,8 +335,8 @@ def _promotion_blockers(item):
         if not (relation.auto_created and (relation.one_to_many or relation.one_to_one)):
             continue
         model = relation.related_model
-        # The old sequence row stays behind on purpose: it reserves the old number.
-        if model is IssueSequence:
+        # The old sequence row stays behind on purpose: it reserves the old number. People and history move along.
+        if model in (IssueSequence, IssueAssignee, IssueActivity):
             continue
         rows = model._base_manager.filter(**{relation.field.name: item})
         if any(field.name == "deleted_at" for field in model._meta.concrete_fields):
@@ -389,6 +421,8 @@ def promote(actor, workspace_id, source_project_id, item_id, *, target_project_i
     if item.updated_at <= expected_version:
         raise EditConflict("Unable to advance revision safely")
     IssueSequence.objects.create(issue=item, sequence=item.sequence_id, project=target)
+    from . import details
+    details.carry(item, actor, source, target)
     record(WorkEvent.Kind.PROMOTED, actor_id=actor.pk, item=item, prior_version=expected_version,
            source=source, changed_fields=("project", "state"))
     return _view(item)

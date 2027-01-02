@@ -106,7 +106,7 @@ def sign_in_page(request, *, notice="", status=200):
         # Only fixed messages: the address can choose one, but can never supply its words.
         "notice": None if signed_in else _NOTICES.get(notice),
         "offer_other": available and notice in ("not_admitted", "signed_out"),
-        "home": reverse("work-today"), "sign_in": reverse("work-sign-in"), "sign_out": reverse("work-sign-out"),
+        "home": reverse("work-yours"), "sign_in": reverse("work-sign-in"), "sign_out": reverse("work-sign-out"),
         "sheets": [asset_url(name) for name in (*GC_UI, "work.css")], "icon": asset_url("app-icon.svg"),
         "touch_icon": asset_url("icon-192.png"), "favicon": reverse("work-favicon"), "manifest": reverse("work-manifest"),
         "csrf_token": get_token(request)})), status=status)
@@ -138,7 +138,7 @@ def favicon():
 
 def manifest():
     response = JsonResponse({
-        "name": "Work", "short_name": "Work", "description": "Your entire life and work, organized.", "id": "/",
+        "name": "Work", "short_name": "Work", "description": "Every project, moving forward.", "id": "/",
         "start_url": reverse("work-start"), "scope": scope(), "display": "standalone", "background_color": "#FFFFFF", "theme_color": "#8FD3F4",
         "icons": [{"src": asset_url(f"icon-{size}.png"), "sizes": f"{size}x{size}", "type": "image/png"} for size in (192, 512)],
     }, content_type="application/manifest+json")

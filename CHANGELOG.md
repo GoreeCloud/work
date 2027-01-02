@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Active engineering record |
-| Internal revision | rev.15 |
+| Internal revision | rev.16 |
 | External version | 0.1.0 |
-| Last edited | 2027-01-02T01:00:18+00:00 |
+| Last edited | 2027-01-02T08:01:32+00:00 |
 | Location | GoreeCloud/work/CHANGELOG.md |
 | Format | UTF-8 Markdown |
 
@@ -15,6 +15,11 @@
 - Add explicitly admitted, disabled-by-default issuer/subject account association and synthetic PostgreSQL qualification. No email constraint, existing account workflow, production gate or dependencies changed. Hosted acceptance pending.
 
 ## Unreleased
+- Work is a project tool now, with the tagline "Every project, moving forward." Add Your work, Drafts, projects as a list and as a board, steps that each project can change, and items with people, labels, size, dates, sub-items, links, comments and history. See docs/SCREENS.md.
+- Remove Today, Inbox, Upcoming, the sorting into You, Family and Work, and the command `work_space_area`. Migration `work_ledger.0008` drops the two tables that held only that sorting. No item or project is changed: open tasks from the old Inbox are under Drafts.
+- New setup guide: a first project, its steps and its first items.
+- Fix deleting an item for good, which failed as soon as the engine held history for it.
+- Fix an open item that was missing from view in windows between 900 and 1,180 pixels wide.
 - Add the setup guide, three tips, search, settings, problem reports and a waiting page, from the drawings approved on January 1, 2027. See docs/SCREENS.md.
 - Fix the offline page staying on the screen after the connection came back.
 - Each person can now sort shared spaces into Family or Work for themselves.

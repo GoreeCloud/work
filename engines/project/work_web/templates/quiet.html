@@ -1,7 +1,6 @@
-<div class="quiet">{% if kind == "today" and total %}{% include "planner.html" with ticks=1 %}{% else %}{% include "planner.html" with boxes=1 %}{% endif %}<div class="say">{% if kind == "today" and total %}<h2>That was everything</h2><p>{% if total == 1 %}The one task for today is done.{% else %}All {{ total }} are done.{% endif %}{% if following %} {{ following.day }} starts with “{{ following.title }}”.{% endif %}</p>
-{% elif kind == "today" %}<h2>Nothing planned for today</h2><p>Add a task, or open one in your Inbox and give it a day.</p>
-{% elif kind == "search" %}<h2>Nothing found</h2><p>{% if words %}No task you can see has “{{ words }}” in its name or notes.{% else %}There are no tasks in “{{ list_name }}” right now.{% endif %}</p>{% if words %}<p><a class="btn quiet-btn" href="{{ add.url }}" data-add>Add it as a task</a></p>{% endif %}
-{% elif kind == "inbox" %}<h2>Your Inbox is empty</h2><p>Anything you add without a day or a project waits here until you sort it.</p>
-{% elif kind == "upcoming" %}<h2>Nothing coming up</h2><p>Tasks with a day show up here.</p>
-{% elif kind == "projects" %}<h2>No projects yet</h2><p>Your projects show up here as soon as you have one.</p>
-{% else %}<h2>No tasks here yet</h2><p>Add the first one.</p>{% endif %}</div></div>
+<div class="quiet">{% if kind == "yours" %}{% include "planner.html" with ticks=1 %}{% else %}{% include "planner.html" with boxes=1 %}{% endif %}<div class="say">{% if kind == "yours" %}<h2>Nothing waits for you</h2><p>What someone gives you shows up here. You find everything else in its project.</p>
+{% elif kind == "drafts" %}<h2>No drafts</h2><p>Write something down here while it is not ready for others.</p>
+{% elif kind == "search" %}<h2>Nothing found</h2><p>{% if words %}Nothing you can see matches “{{ words }}”.{% else %}There is nothing in “{{ list_name }}” right now.{% endif %}</p>{% if words %}<p><a class="btn quiet-btn" href="{{ add.url }}" data-add>Add it as an item</a></p>{% endif %}
+{% elif kind == "projects" %}<h2>No projects yet</h2><p>A project holds everything that belongs to one goal, and everyone who works on it.</p><p><a class="btn" href="{{ new_project }}">Start a project</a></p>
+{% elif filtered %}<h2>Nothing matches</h2><p>No item fits this filter.</p><p><a class="btn quiet-btn" href="{{ clear }}">Show everything</a></p>
+{% else %}<h2>Nothing here yet</h2><p>Add the first thing that needs doing.</p>{% endif %}</div></div>

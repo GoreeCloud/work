@@ -2,5 +2,5 @@
 <html lang="en" data-gc-theme="{{ look.theme }}"{% if not look.glass %} data-solid{% endif %}{% if not look.movement %} data-still{% endif %}>
 <head>
 {% include "head.html" with page_title="You’re offline" %}</head>
-<body class="gc-app work-app plain" data-kind="offline" data-probe="{{ worker }}"><main class="quiet">{% include "planner.html" with boxes=1 %}<div class="say"><h1>You’re offline</h1><p>Your tasks are safe. They come back as soon as you’re connected again.</p><p><a class="btn" href="{{ home }}">Try again</a></p></div></main></body>
+<body class="gc-app work-app plain" data-kind="offline" data-probe="{{ worker }}"><main class="quiet">{% include "planner.html" with boxes=1 %}<div class="say"><h1>You’re offline</h1><p>Your work is safe. It comes back as soon as you’re connected again.</p><p><a class="btn" href="{{ home }}">Try again</a></p></div></main></body>
 </html>

@@ -19,7 +19,7 @@
 <div>
 <h1>{{ heading }}</h1>
 {% if signed_in %}<p class="work-soft">You’re using Work as <strong>{{ name }}</strong>.</p>
-{% else %}<p class="work-soft">Your entire life and work, organized.</p>
+{% else %}<p class="work-soft">Every project, moving forward.</p>
 {% endif %}</div>
 {% if notice %}<p class="work-notice{% if notice.calm %} work-notice--calm{% endif %}" role="{% if notice.calm %}status{% else %}alert{% endif %}">{% if notice.lead %}<strong>{{ notice.lead }}</strong> {% endif %}{{ notice.text }}</p>
 {% endif %}<div class="work-actions">

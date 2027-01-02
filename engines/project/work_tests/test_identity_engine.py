@@ -169,7 +169,7 @@ def test_sign_in_sign_out_return_and_fresh_sign_in(engine, use):
     use(space)
     user, person = local_account(engine, space), Person(engine)
     response = person.sign_in()
-    assert (response.status_code, response["Location"]) == (303, "/fixture/v1/today/"), response.content
+    assert (response.status_code, response["Location"]) == (303, "/fixture/v1/your-work/"), response.content
     assert person.asked_for_password and person.state()["signed_in"]
     assert person.work.session["_auth_user_id"] == str(user.pk)
     assert person.post("sign-out/").status_code == 204 and not person.state()["signed_in"]
