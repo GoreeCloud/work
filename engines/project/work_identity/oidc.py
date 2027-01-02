@@ -2,7 +2,7 @@
 """OpenID Connect relying party for GoreeCloud Identity: code flow with PKCE, nothing else.
 
 Authlib does the protocol work. This module fixes the trust settings, keeps one sign-in
-attempt per browser on the server, and returns only the verified issuer and subject.
+attempt per browser on the server, and returns only the verified issuer, subject and session name.
 Tokens are used once and dropped; none are stored or sent to a browser.
 """
 import hmac
@@ -44,6 +44,7 @@ class Config:
 class Principal:
     issuer: str
     subject: str
+    sid: str = ""  # Identity's name for its own session, so that it can end this one later.
 
 
 def _https(url):
@@ -153,4 +154,7 @@ def finish(session, params):
         raise SignInRejected("shared_audience")
     if attempt["fresh"] and claims["auth_time"] < attempt["started"] - CLOCK_LEEWAY:
         raise SignInRejected("not_fresh")
-    return Principal(config.issuer, claims["sub"])
+    sid = claims.get("sid", "")
+    if not isinstance(sid, str) or len(sid) > 255:
+        raise SignInRejected("bad_session")
+    return Principal(config.issuer, claims["sub"], sid)

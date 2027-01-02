@@ -8,15 +8,15 @@ from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.middleware.csrf import get_token
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
-from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_GET, require_POST, require_safe
 from work_core.limits import RateLimited, client_address, hit
 from work_core.personal import ensure_personal_space
 from work_web import pages
 
-from . import oidc
+from . import backchannel, oidc
 from .association import find_association
-from .sessions import SESSION_KEY, SESSION_SECONDS
+from .sessions import SESSION_KEY, SESSION_SECONDS, SID_KEY
 
 log = logging.getLogger(__name__)
 
@@ -137,6 +137,7 @@ def callback(request):
     ensure_personal_space(link.user)
     login(request, link.user)  # Issues a new session key and CSRF token.
     request.session[SESSION_KEY] = link.pk
+    request.session[SID_KEY] = principal.sid
     request.session.set_expiry(SESSION_SECONDS)
     return SeeOther(settings.WORK_IDENTITY_LANDING)
 
@@ -148,3 +149,30 @@ def sign_out(request):
     """Ends the Work session only. The Identity session stays, so sign_in may not ask for a password again."""
     logout(request)
     return SeeOther(pages.address("signed_out")) if pages.wanted(request) else HttpResponse(status=204)
+
+
+def _answer(request, code, status):
+    """Identity is a program, whatever it says it accepts."""
+    return JsonResponse({"error": code}, status=status)
+
+
+@csrf_exempt  # Outermost: Django looks for it on the view that the address names.
+@_enabled("identity_sign_out", limited=_answer)
+@require_POST
+def identity_sign_out(request):
+    """Identity ended a session, so the Work sessions that came from it end too. Proven by signature, not by a cookie."""
+    tokens = request.POST.getlist("logout_token")
+    if request.content_type != "application/x-www-form-urlencoded" or len(tokens) != 1:
+        return _answer(request, "invalid_input", 400)
+    try:
+        ended = backchannel.end_sessions(backchannel.verify(tokens[0]))
+    except RateLimited as reached:
+        response = _answer(request, "rate_limited", 429)
+        response["Retry-After"] = str(reached.retry_after)
+        return response
+    except (oidc.SignInRejected, oidc.SignInUnavailable) as problem:
+        # The standard asks for 400 whenever the sessions did not end.
+        log.warning("Sign-out from Identity refused: %s", problem)
+        return _answer(request, "sign_out_failed", 400)
+    log.info("Sign-out from Identity ended %d Work sessions", ended)
+    return HttpResponse(status=200)

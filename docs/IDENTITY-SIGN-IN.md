@@ -4,9 +4,9 @@
 | --- | --- |
 | Authority | GoreeCloud founder |
 | Status | Test-only development candidate |
-| Internal revision | rev.3 |
+| Internal revision | rev.4 |
 | External version | 0.1.0 |
-| Last edited | 2026-12-26T10:23:41+00:00 |
+| Last edited | 2027-01-01T23:38:33+00:00 |
 | Location | GoreeCloud/work/docs/IDENTITY-SIGN-IN.md |
 | Format | UTF-8 Markdown |
 
@@ -21,11 +21,24 @@ Work signs people in through GoreeCloud Identity and never sees a password. It f
 | `POST …/sign-in/` | Sends the browser to Identity. With `fresh=1`, Identity must ask for credentials again |
 | `GET …/callback/` | Checks Identity's answer and opens a Work session |
 | `POST …/sign-out/` | Ends this Work session. The Identity session stays, so signing in again may not ask for a password |
+| `POST …/identity-sign-out/` | Identity calls this when it ends a session, and Work ends the sessions that came from it |
 
 - **Protocol:** authorization code with PKCE, through Authlib. Only RS256 signatures from the configured issuer are accepted, addressed to Work alone, with a matching nonce and an authentication time.
 - **One attempt per browser:** kept in the server-side session, used once, and valid for ten minutes. A new attempt replaces the old one.
-- **No tokens kept:** Work keeps only which account link was used. Tokens are dropped after the check, and the one-time code is hidden from request logging. A reverse proxy in front of Work must also leave the callback's query out of its logs.
+- **No tokens kept:** Work keeps only which account link was used and Identity's name for its own session. Tokens are dropped after the check, and the one-time code is hidden from request logging. A reverse proxy in front of Work must also leave the callback's query out of its logs.
 - **Sessions:** twelve hours at most, with a new session key at sign-in. Every request checks that the link, the account and the issuer are still valid, so access ends on the next request after any of them changes. Sessions started any other way are ended.
+
+## Sign-out started from Identity
+
+When Identity ends someone's session, it tells Work at once, server to server ([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)). Work then ends the sessions that came from that one. If the notice names no session, all of that person's Work sessions end.
+
+- **Only Identity can do this.** The notice must be a logout token signed with RS256 by the configured issuer, for Work alone, current, and without a nonce. An ID token is refused. There is no cookie and no CSRF token, because no browser is involved.
+- **Harmless to repeat.** A notice can only end sessions. A notice about an unknown person or an ended session is accepted and changes nothing.
+- **Limited.** Each network address may send 600 notices a minute. Unknown signing keys make Work ask Identity for new keys at most six times a minute.
+- **Work needs a subject in the notice.** The standard also allows a session name alone. Identity's engine always sends both.
+- **When registering Work,** set `backchannel.logout.url` to this route, `backchannel.logout.session.required` to `true`, and leave front-channel logout off. Identity must be able to reach the route.
+
+**Disabling an account in Identity is not enough by itself.** The engine sends no notice for that. New sign-ins stop at once, but an open Work session goes on until someone also chooses "sign out everywhere" for that person, or it expires after twelve hours. To end it from Work's side, use `revoke` below. If Work cannot be reached when Identity sends the notice, the session also lasts until it expires.
 
 ## The page
 
@@ -64,8 +77,9 @@ Identity requires a maintained OpenID Connect library. Authlib had serious signa
 - 71 cases against a synthetic provider whose tokens are signed by a different library: altered claims, forged and unsigned tokens, replay, stolen callbacks, outages, unsafe settings, revocation.
 - 10 cases for the page: content policy, fixed messages, failures, limits, and what programs get.
 - 1 browser case: a person is refused, admitted, signs in, signs out, returns without a password, and switches account, with Work and Identity on different sites. It also checks keyboard use, control size, the font, the icon, the artwork and the width from 320 to 1920 pixels, in light and dark. CI uses Chrome; Chromium, Firefox and WebKit passed locally.
-- 4 cases against Keycloak 26.8.4, the upstream version Identity is built from, in a disposable container. This is not GoreeCloud's own Identity build, which has no published package.
+- 47 cases for sign-out started from Identity: altered and forged notices, replay, limits, outages, and who keeps their session.
+- 7 cases against Keycloak 26.8.4, three of them for sign-out started from Identity, the upstream version Identity is built from, in a disposable container. This is not GoreeCloud's own Identity build, which has no published package.
 
 ## Not covered
 
-The secondary email and password button, logout started from Identity, native apps, phones and other real devices, screen readers, and any live registration. If Identity disables someone, they cannot sign in to Work again, but a Work session already open lasts until it expires or is revoked here.
+The secondary email and password button, native apps, phones and other real devices, screen readers, and any live registration. In the engine tests, the notice reaches Work through the test itself, not over HTTPS.

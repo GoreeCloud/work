@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Real sign-ins through the Keycloak version GoreeCloud Identity is built from. Started by run_identity_engine.sh."""
 import os
+import queue
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from uuid import uuid4
 
 import pytest
@@ -70,6 +73,44 @@ def engine():
     engine.renew()
     for space in engine.spaces:
         engine.admin("DELETE", f"/{space}")
+
+
+@pytest.fixture
+def notices(engine):
+    """Receives what Identity posts to Work when a session ends; each test then hands it to Work unchanged."""
+    received, here = queue.Queue(), os.environ.get("WORK_ENGINE_SEES_TESTS_AT", "127.0.0.1")
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self):
+            received.put((self.headers["Content-Type"], self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+    server = HTTPServer((here, 0), Receiver)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    engine.renew()
+    space = engine.spaces[0]
+    engine.admin("POST", f"/{space}/users/{engine.people[space]}/logout")  # Sessions that earlier tests left open.
+    client = engine.admin("GET", f"/{space}/clients?clientId=work-web").json()[0]
+
+    def register(**attributes):
+        engine.renew()
+        engine.admin("PUT", f"/{space}/clients/{client['id']}", json={
+            **client, "frontchannelLogout": False, "attributes": {**client["attributes"], **attributes}})
+    register(**{"backchannel.logout.url": f"http://{here}:{server.server_port}/", "backchannel.logout.session.required": "true",
+                "backchannel.logout.revoke.offline.tokens": "false"})
+
+    def deliver(wait=20):
+        """Hand the next notice to Work, as Identity would: no cookie and no CSRF token."""
+        kind, body = received.get(timeout=wait)
+        return Client(enforce_csrf_checks=True).post(HOME + "identity-sign-out/", body, content_type=kind, secure=True)
+    deliver.none_waiting = received.empty
+    yield deliver
+    register(**{"backchannel.logout.url": ""})
+    server.shutdown()
 
 
 @pytest.fixture
@@ -175,5 +216,46 @@ def test_account_disabled_in_identity_cannot_sign_in_again(engine, use):
     engine.admin("PUT", path, json={"enabled": False})
     try:
         assert person.work.get(answer, secure=True).status_code == 400 and not person.state()["signed_in"]
+    finally:
+        engine.admin("PUT", path, json={"enabled": True})
+
+
+def test_ending_one_identity_session_ends_only_the_work_session_from_it(engine, use, notices):
+    space = engine.spaces[0]
+    use(space)
+    local_account(engine, space)
+    phone, computer = Person(engine), Person(engine)
+    assert phone.sign_in().status_code == computer.sign_in().status_code == 303
+    engine.admin("DELETE", f"/{space}/sessions/{phone.work.session['identity_session']}")
+    assert notices().status_code == 200
+    assert not phone.state()["signed_in"] and computer.state()["signed_in"] and notices.none_waiting()
+
+
+def test_signing_someone_out_everywhere_in_identity_ends_all_their_work_sessions(engine, use, notices):
+    space = engine.spaces[0]
+    use(space)
+    local_account(engine, space)
+    people = [Person(engine), Person(engine)]
+    assert all(person.sign_in().status_code == 303 for person in people)
+    engine.admin("POST", f"/{space}/users/{engine.people[space]}/logout")
+    assert [notices().status_code for _ in people] == [200, 200]
+    assert not any(person.state()["signed_in"] for person in people)
+
+
+def test_disabling_someone_in_identity_sends_no_notice_until_they_are_also_signed_out(engine, use, notices):
+    """Pins what the engine does. If disabling ever sends a notice by itself, update IDENTITY-SIGN-IN.md."""
+    space = engine.spaces[0]
+    use(space)
+    local_account(engine, space)
+    person = Person(engine)
+    assert person.sign_in().status_code == 303
+    path = f"/{space}/users/{engine.people[space]}"
+    engine.admin("PUT", path, json={"enabled": False})
+    try:
+        with pytest.raises(queue.Empty):
+            notices(wait=3)
+        assert person.state()["signed_in"]
+        engine.admin("POST", path + "/logout")
+        assert notices().status_code == 200 and not person.state()["signed_in"]
     finally:
         engine.admin("PUT", path, json={"enabled": True})
