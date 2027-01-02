@@ -89,7 +89,11 @@ class Run:
 
     def add(self, title):
         page = self.page
-        # The phone flow uses the bottom dock, not its desktop-only counterpart.\n        add = page.get_by_role("navigation", name="Main, at the bottom").get_by_role("link", name="Add a task", exact=True)\n        expect(page.locator(".top-line .add.wide")).to_be_hidden()\n        expect(add).to_be_visible()\n        add.click()
+        # The phone flow uses the bottom dock, not its desktop-only counterpart.
+        add = page.get_by_role("navigation", name="Main, at the bottom").get_by_role("link", name="Add a task", exact=True)
+        expect(page.locator(".top-line .add.wide")).to_be_hidden()
+        expect(add).to_be_visible()
+        add.click()
         expect(page.locator("#new-title")).to_be_focused()
         page.keyboard.type(title)
         page.keyboard.press("Enter")
